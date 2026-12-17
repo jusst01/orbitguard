@@ -1,0 +1,70 @@
+{
+  "network": "testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "horizonUrl": "https://horizon-testnet.stellar.org",
+  "friendbotUrl": "https://friendbot.stellar.org",
+  "explorerBase": "https://stellar.expert/explorer/testnet",
+  "protocolVersion": 30,
+  "deployedAt": "2026-12-17T08:36:57Z",
+  "externalContracts": {
+    "reflectorExternalOracle": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+    "nativeXlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+  },
+  "contracts": {
+    "secondaryOracle": {
+      "id": "CCVU7ZYBWXJVXHEXVATZM6GZDBQUE4NXCTFXFJZFQ5W4RCEAYXCWOKKR",
+      "wasmHash": "1125f7bd069522d0455aade05d8421ab4ef6cac954c8134bbb95392ecce0dcbf",
+      "wasmBytes": 9053,
+      "uploadTx": "f459a5a13a5055939cd3832fbc205f3e4afc55d0cd5db161c24955e5c408bcd8",
+      "deployTx": "b984a7fac1182d740644dee5d498c206f24e80df60b3c9b430d519f5206e9b75",
+      "initTx": "b97a9344b59abad02017fc9e448753e24f75008b3535e172d0fce90e11583431",
+      "signerPubkeyHex": "3c8a101134ccd3944f81b88666aa768ee3ff2fc2f8f6956b36c70ec714b8f1a3",
+      "decimals": 8,
+      "resolution": 60,
+      "labMode": true
+    },
+    "oracleGuard": {
+      "id": "CCAWZ2VPKHVHHVU7NMNTWMMOJRBP5EYRZ66K4JZMDYJ53IFXODZHLJRI",
+      "wasmHash": "36e5de410a2e314a47e3221a0b92d5de14db5230d5d237a5d4f211fb52daa910",
+      "wasmBytes": 12868,
+      "uploadTx": "27e15523f2e88a190eac40d43a0af49e3affa70b9b73d9fba2334ec6412c5588",
+      "deployTx": "fe3f4439fce96c1b681ce6f40cd3180c4849480091848b5470c686b92869c96a",
+      "initTx": "063e87d17d6a31b489b50a30f7c46b2fe08cc16a6fb8fa231481823a1c74e9bc",
+      "feeds": [
+        "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+        "CCVU7ZYBWXJVXHEXVATZM6GZDBQUE4NXCTFXFJZFQ5W4RCEAYXCWOKKR"
+      ],
+      "minQuorum": 2,
+      "maxStalenessSecs": 900,
+      "maxDeviationBps": 200,
+      "maxJumpBps": 1000
+    },
+    "predictionMarket": {
+      "id": "CCSS42QNUQP4PLNVSANUNCVBUY6QJKLNW5KZLX752EBGXCODJSVETTEN",
+      "wasmHash": "338dada322761dcb34f19807b99cf9893abc5a22e67e5cfb781b54f1da37eebf",
+      "wasmBytes": 17683,
+      "uploadTx": "9d339dd0d361ecccadb2c7f386fd4dc0e25c1768731b183181cd9b94f1ea2270",
+      "deployTx": "4bab96b4235044d234bad7b67859d0bcda37941a0991f1ab20a7e4f7c73711ec",
+      "initTx": "19c1567024fe053e24abfafbfaf1dba97bb9b6a7530b50be662112da14eebfc4",
+      "defaultGracePeriodSecs": 900
+    }
+  },
+  "publicAccounts": {
+    "deployer": "GACXIGOWFV33KTOC2JKISTNFL4MYH2RHIWORFK3O2YM6NRJAF4AZVU5M",
+    "bettor2": "GDV3V4DWPEL3HTIFDZK77VO6X6WXRDD2BP3KCX3VPSI4DFIBKSWLJBR5"
+  },
+  "verifiedProofTransactions": {
+    "market1Create": "c5779cdc0fc0ded47eb3e8b06a1d45ae3ce55d655fc721f59f16e080e2166cbd",
+    "market1BetYes25Xlm": "6a8a3e445325fcba65b15c42b65a11490e1381f5546c41f793a0b8823a3380ff",
+    "market1BetNo25Xlm": "4ec98f944f5cf39ff62a77eacfa2fd2f46a6036bff4a422f89c421c152845229",
+    "oracleAttackInject15Pct": "687c0b97a52bd68d921d08a024f059e4db1580fd9a769f2966c59bb7d16273c6",
+    "oracleAttackCircuitRejection": "HostError: Error(Contract, #15) OracleDeviationExceeded (from oracle-guard Error(Contract, #5), spread_bps=1412)",
+    "oracleAttackCleared": "0ff68dd6f4b804f381e67f33bd1c2b7847a47d3c52a496f8ebc75766d8327ff9",
+    "market1SettledYes": "e03edc69b53065cc8f15fd74a1de03e86bc6a28297e4bebe20a26828e401a905",
+    "market1Claim50Xlm": "b7db626ed13c62f286c26f295a989a7be60d4b4646edc5bb03a9e556ff475f75",
+    "market2CreateXlm14d": "46e86b4d91b4574298b0e9b5a474f38e2ac231be75cf15e0155c58a7205c0771",
+    "market3CreateEth14d": "daf77126b93287ab739b6cd0825330a389ac49fb7911fc16c6745c0f2bac95c9",
+    "market4CreateBtc14d": "5b1cc922799a0bb59ac88dc6225fa958d04e568d2eebc33c69412f0bf8f3c9d3"
+  }
+}
