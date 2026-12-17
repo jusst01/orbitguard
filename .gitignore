@@ -2,6 +2,7 @@
 /target
 **/*.rs.bk
 *.wasm.map
+test_snapshots/
 
 # Node / Next.js
 node_modules/
