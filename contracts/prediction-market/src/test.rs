@@ -1,0 +1,291 @@
+#![cfg(test)]
+
+use super::*;
+use sep40::{GuardError, GuardSnapshot, GuardedPrice};
+use soroban_sdk::{
+    contract, contractimpl, contracttype,
+    testutils::{Address as _, Ledger},
+    token::{Client as TokenClient, StellarAssetClient},
+    Address, Env, Symbol, Vec,
+};
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct MockGuardState {
+    price: i128,
+    healthy: bool,
+    error_code: u32,
+}
+
+#[contract]
+pub struct MockOracleGuard;
+
+#[contractimpl]
+impl MockOracleGuard {
+    pub fn set_state(env: Env, asset: Symbol, price: i128, healthy: bool, error_code: u32) {
+        env.storage().instance().set(
+            &asset,
+            &MockGuardState {
+                price,
+                healthy,
+                error_code,
+            },
+        );
+    }
+
+    pub fn inspect_feeds(env: Env, asset: Symbol) -> Result<GuardSnapshot, GuardError> {
+        let st: MockGuardState = env
+            .storage()
+            .instance()
+            .get(&asset)
+            .unwrap_or(MockGuardState {
+                price: 0,
+                healthy: false,
+                error_code: GuardError::InsufficientFreshFeeds as u32,
+            });
+        Ok(GuardSnapshot {
+            asset,
+            median_price: st.price,
+            min_price: st.price,
+            max_price: st.price,
+            spread_bps: if st.healthy { 15 } else { 1500 },
+            fresh_count: if st.healthy { 2 } else { 1 },
+            total_feeds: 2,
+            healthy: st.healthy,
+            error_code: st.error_code,
+            ledger_timestamp: env.ledger().timestamp(),
+            readings: Vec::new(&env),
+        })
+    }
+
+    pub fn get_guarded_price(env: Env, asset: Symbol) -> Result<GuardedPrice, GuardError> {
+        let st: MockGuardState = env
+            .storage()
+            .instance()
+            .get(&asset)
+            .ok_or(GuardError::InsufficientFreshFeeds)?;
+        if !st.healthy {
+            return match st.error_code {
+                4 => Err(GuardError::InsufficientFreshFeeds),
+                5 => Err(GuardError::OracleDeviationExceeded),
+                6 => Err(GuardError::PriceJumpExceeded),
+                _ => Err(GuardError::InsufficientFreshFeeds),
+            };
+        }
+        Ok(GuardedPrice {
+            asset,
+            price: st.price,
+            spread_bps: 15,
+            fresh_count: 2,
+            timestamp: env.ledger().timestamp(),
+        })
+    }
+}
+
+fn setup_market_env(
+    env: &Env,
+    now: u64,
+) -> (
+    PredictionMarketContractClient<'_>,
+    MockOracleGuardClient<'_>,
+    TokenClient<'_>,
+    StellarAssetClient<'_>,
+    Address,
+    Address,
+) {
+    env.ledger().with_mut(|li| li.timestamp = now);
+
+    let admin = Address::generate(env);
+    let token_admin = Address::generate(env);
+    let sac = env.register_stellar_asset_contract_v2(token_admin);
+    let token_id = sac.address();
+    let token_client = TokenClient::new(env, &token_id);
+    let token_mint = StellarAssetClient::new(env, &token_id);
+
+    let guard_id = env.register(MockOracleGuard, ());
+    let guard = MockOracleGuardClient::new(env, &guard_id);
+
+    let market_id = env.register(PredictionMarketContract, ());
+    let market = PredictionMarketContractClient::new(env, &market_id);
+    market.init(&admin, &guard_id, &token_id, &900u64);
+
+    let alice = Address::generate(env);
+    let bob = Address::generate(env);
+    token_mint.mint(&alice, &10_000_000_000); // 1,000 XLM (7 decimals)
+    token_mint.mint(&bob, &10_000_000_000);
+
+    (market, guard, token_client, token_mint, alice, bob)
+}
+
+#[test]
+fn full_binary_options_lifecycle_parimutuel_payout() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
+
+    let xlm = Symbol::new(&env, "XLM");
+    guard.set_state(&xlm, &11_800_000, &true, &0);
+
+    // Market: Will XLM >= $0.12000000 at expiry?
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    assert_eq!(id, 1);
+    assert_eq!(pm.market_count(), 1);
+
+    // Alice bets 100 XLM on YES; Bob bets 300 XLM on NO (Total pool = 400 XLM)
+    pm.place_bet(&alice, &id, &Side::Yes, &1_000_000_000);
+    pm.place_bet(&bob, &id, &Side::No, &3_000_000_000);
+
+    assert_eq!(token.balance(&alice), 9_000_000_000);
+    assert_eq!(token.balance(&bob), 7_000_000_000);
+
+    // Move to expiry; XLM rallies to $0.12500000 -> YES wins!
+    env.ledger().with_mut(|li| li.timestamp = now + 120);
+    guard.set_state(&xlm, &12_500_000, &true, &0);
+
+    let settled = pm.settle(&id);
+    assert_eq!(settled.status, MarketStatus::SettledYes);
+    assert_eq!(settled.settlement_price, 12_500_000);
+
+    // Alice wins full 400 XLM pool (0% fee)
+    let payout = pm.claim(&alice, &id);
+    assert_eq!(payout, 4_000_000_000);
+    assert_eq!(token.balance(&alice), 13_000_000_000);
+
+    // Double claim rejected
+    assert_eq!(pm.try_claim(&alice, &id), Err(Ok(MarketError::AlreadyClaimed)));
+    // Losing side gets NothingToClaim
+    assert_eq!(pm.try_claim(&bob, &id), Err(Ok(MarketError::NothingToClaim)));
+}
+
+#[test]
+fn rejects_bet_at_or_after_lock_time_preventing_frontrunning() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, _token, _mint, alice, _bob) = setup_market_env(&env, now);
+
+    let btc = Symbol::new(&env, "BTC");
+    guard.set_state(&btc, &4_522_424_587_396, &true, &0);
+    let id = pm.create_market(&alice, &btc, &4_600_000_000_000, &(now + 60), &(now + 120), &true);
+
+    // CAP-0088 exact boundary: ledger_ts == lock_time must block new bets
+    env.ledger().with_mut(|li| li.timestamp = now + 60);
+    let res = pm.try_place_bet(&alice, &id, &Side::Yes, &500_000_000);
+    assert_eq!(res, Err(Ok(MarketError::BettingClosed)));
+}
+
+#[test]
+fn oracle_attack_blocks_betting_and_settlement_with_typed_error() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, _token, _mint, alice, bob) = setup_market_env(&env, now);
+
+    let xlm = Symbol::new(&env, "XLM");
+    guard.set_state(&xlm, &11_800_000, &true, &0);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    pm.place_bet(&alice, &id, &Side::Yes, &1_000_000_000);
+
+    // Oracle deviation attack starts mid-market -> new bets must be blocked
+    guard.set_state(&xlm, &13_600_000, &false, &(GuardError::OracleDeviationExceeded as u32));
+    assert_eq!(
+        pm.try_place_bet(&bob, &id, &Side::No, &1_000_000_000),
+        Err(Ok(MarketError::OracleDeviationExceeded))
+    );
+
+    // Restore briefly so Bob can bet
+    guard.set_state(&xlm, &11_800_000, &true, &0);
+    pm.place_bet(&bob, &id, &Side::No, &1_000_000_000);
+
+    // At expiry, oracle deviation attack strikes again -> settle MUST REVERT with OracleDeviationExceeded!
+    env.ledger().with_mut(|li| li.timestamp = now + 120);
+    guard.set_state(&xlm, &13_600_000, &false, &(GuardError::OracleDeviationExceeded as u32));
+    assert_eq!(pm.try_settle(&id), Err(Ok(MarketError::OracleDeviationExceeded)));
+    assert_eq!(pm.get_market(&id).status, MarketStatus::Open);
+
+    // Stale feed attack -> settle MUST REVERT with OracleInsufficientFeeds!
+    guard.set_state(&xlm, &0, &false, &(GuardError::InsufficientFreshFeeds as u32));
+    assert_eq!(pm.try_settle(&id), Err(Ok(MarketError::OracleInsufficientFeeds)));
+
+    // Consensus restored -> settle succeeds cleanly
+    guard.set_state(&xlm, &11_500_000, &true, &0);
+    let settled = pm.settle(&id);
+    assert_eq!(settled.status, MarketStatus::SettledNo);
+}
+
+#[test]
+fn emergency_refund_escape_hatch_unlocks_funds_if_oracle_stays_dead() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
+
+    let eth = Symbol::new(&env, "ETH");
+    guard.set_state(&eth, &140_000_000_000, &true, &0);
+    let id = pm.create_market(&alice, &eth, &145_000_000_000, &(now + 60), &(now + 120), &true);
+    pm.place_bet(&alice, &id, &Side::Yes, &2_000_000_000);
+    pm.place_bet(&bob, &id, &Side::No, &3_000_000_000);
+
+    // Oracle permanently dies after expiry
+    guard.set_state(&eth, &0, &false, &(GuardError::InsufficientFreshFeeds as u32));
+
+    // Before grace period (default 900s) elapses -> emergency refund rejected
+    env.ledger().with_mut(|li| li.timestamp = now + 120 + 899);
+    assert_eq!(
+        pm.try_trigger_emergency_refund(&id),
+        Err(Ok(MarketError::GracePeriodNotElapsed))
+    );
+
+    // At expiry + grace_period -> permissionless emergency refund succeeds!
+    env.ledger().with_mut(|li| li.timestamp = now + 120 + 900);
+    let refunded = pm.trigger_emergency_refund(&id);
+    assert_eq!(refunded.status, MarketStatus::Refunded);
+
+    // Both bettors recover 100% of their exact XLM principal
+    assert_eq!(pm.claim(&alice, &id), 2_000_000_000);
+    assert_eq!(pm.claim(&bob, &id), 3_000_000_000);
+    assert_eq!(token.balance(&alice), 10_000_000_000);
+    assert_eq!(token.balance(&bob), 10_000_000_000);
+}
+
+#[test]
+fn one_sided_pool_refunds_principal_cleanly_without_division_by_zero() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, token, _mint, alice, _bob) = setup_market_env(&env, now);
+
+    let xlm = Symbol::new(&env, "XLM");
+    guard.set_state(&xlm, &11_800_000, &true, &0);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    // Only Alice bets YES; NO pool is 0
+    pm.place_bet(&alice, &id, &Side::Yes, &1_500_000_000);
+
+    env.ledger().with_mut(|li| li.timestamp = now + 120);
+    guard.set_state(&xlm, &12_500_000, &true, &0);
+    let settled = pm.settle(&id);
+    assert_eq!(settled.status, MarketStatus::Refunded);
+
+    assert_eq!(pm.claim(&alice, &id), 1_500_000_000);
+    assert_eq!(token.balance(&alice), 10_000_000_000);
+}
+
+#[test]
+fn list_recent_markets_returns_latest_first() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, _token, _mint, alice, _bob) = setup_market_env(&env, now);
+
+    let xlm = Symbol::new(&env, "XLM");
+    guard.set_state(&xlm, &11_800_000, &true, &0);
+    pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    pm.create_market(&alice, &xlm, &13_000_000, &(now + 60), &(now + 120), &true);
+    pm.create_market(&alice, &xlm, &14_000_000, &(now + 60), &(now + 120), &false);
+
+    let recent = pm.list_recent_markets(&2);
+    assert_eq!(recent.len(), 2);
+    assert_eq!(recent.get(0).unwrap().id, 3);
+    assert_eq!(recent.get(1).unwrap().id, 2);
+}

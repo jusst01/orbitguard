@@ -4,6 +4,7 @@ members = [
     "crates/sep40",
     "contracts/secondary-oracle",
     "contracts/oracle-guard",
+    "contracts/prediction-market",
 ]
 
 [workspace.dependencies]
