@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/sep40",
     "contracts/secondary-oracle",
+    "contracts/oracle-guard",
 ]
 
 [workspace.dependencies]
