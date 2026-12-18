@@ -4,6 +4,10 @@
 
 Built for **Stellar Hacks: Full Orbit (DoraHacks)**.
 
+- **Live App (Stellar Protocol 30 Testnet):** https://orbitguard-jusst.vercel.app
+- **GitHub Repository:** https://github.com/jusst01/orbitguard
+- **Zero-Install Judge Mode:** Click **Connect Wallet → 1-Click Testnet Judge Wallet** (auto-funded via Stellar Friendbot) to test live bets, Chaos Lab attack injection, circuit-breaker reverts, settlement, and XLM payout claims directly in the browser.
+
 OrbitGuard eliminates single-oracle manipulation risk in on-chain binary options by placing a **multi-oracle median & circuit-breaker contract (`oracle-guard`)** directly between live SEP-40 price feeds and a zero-LP-risk **pari-mutuel prediction market (`prediction-market`)** settled in real Native XLM SAC.
 
 ---
