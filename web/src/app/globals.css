@@ -35,12 +35,14 @@
   --color-crimson-600: oklch(0.475 0.182 25);
   --color-crimson-700: oklch(0.385 0.158 25);
 
-  /* Tier 2 — Semantic tokens (used by components) */
+  /* Tier 2 — Semantic tokens (Light mode defaults; overridden under html.dark) */
   --color-bg-page: var(--color-neutral-50);
   --color-bg-surface: oklch(1 0 0);
   --color-bg-sunken: var(--color-neutral-100);
   --color-bg-rail: var(--color-cobalt-900);
   --color-bg-rail-well: var(--color-cobalt-950);
+  --color-rail-active-bg: oklch(1 0 0);
+  --color-rail-active-text: var(--color-neutral-900);
 
   --color-text-primary: var(--color-neutral-900);
   --color-text-secondary: var(--color-neutral-600);
@@ -55,6 +57,7 @@
   --color-separator: var(--color-neutral-200);
 
   --color-accent-subtle: var(--color-cobalt-50);
+  --color-accent-subtle-hover: var(--color-cobalt-100);
   --color-accent-border: var(--color-cobalt-200);
   --color-accent-solid: var(--color-cobalt-600);
   --color-accent-solid-hover: var(--color-cobalt-700);
@@ -87,6 +90,15 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
+  /* Chart telemetry accents (light mode) */
+  --chart-grid: oklch(0.88 0.008 250);
+  --chart-line: oklch(0.46 0.132 252);
+  --chart-corridor-fill: oklch(0.46 0.132 252 / 0.11);
+  --chart-corridor-stroke: oklch(0.46 0.132 252 / 0.35);
+  --chart-yes-fill: oklch(0.45 0.105 156 / 0.07);
+  --chart-no-fill: oklch(0.475 0.182 25 / 0.06);
+  --chart-backdrop: oklch(0.175 0.02 250 / 0.45);
+
   /* Layered light-mode elevation shadows (better-ui) */
   --shadow-border:
     0px 0px 0px 1px oklch(0 0 0 / 0.065),
@@ -100,6 +112,76 @@
     0px 0px 0px 1px oklch(0 0 0 / 0.08),
     0px 8px 24px -4px oklch(0.175 0.02 250 / 0.14),
     0px 2px 6px -1px oklch(0.175 0.02 250 / 0.06);
+}
+
+/* Single dark-mode switching mechanism: .dark class on <html> (WCAG 2.1 AA verified) */
+html.dark {
+  color-scheme: dark;
+
+  --color-bg-page: oklch(0.145 0.016 252);
+  --color-bg-surface: oklch(0.195 0.018 252);
+  --color-bg-sunken: oklch(0.162 0.016 252);
+  --color-bg-rail: oklch(0.125 0.022 252);
+  --color-bg-rail-well: oklch(0.182 0.024 252);
+  --color-rail-active-bg: oklch(0.32 0.065 252);
+  --color-rail-active-text: oklch(0.98 0.005 250);
+
+  --color-text-primary: oklch(0.945 0.008 250);
+  --color-text-secondary: oklch(0.785 0.014 250);
+  --color-text-muted: oklch(0.685 0.016 250);
+  --color-text-inverse: oklch(0.965 0.006 250);
+  --color-text-inverse-muted: oklch(0.78 0.016 250);
+  --color-text-on-accent: oklch(0.99 0 0);
+
+  --color-border-subtle: oklch(0.285 0.018 252);
+  --color-border-default: oklch(0.35 0.02 252);
+  --color-border-strong: oklch(0.46 0.022 252);
+  --color-separator: oklch(0.275 0.018 252);
+
+  --color-accent-subtle: oklch(0.24 0.042 252);
+  --color-accent-subtle-hover: oklch(0.285 0.052 252);
+  --color-accent-border: oklch(0.39 0.08 252);
+  --color-accent-solid: oklch(0.51 0.14 252);
+  --color-accent-solid-hover: oklch(0.56 0.14 252);
+  --color-accent-text: oklch(0.805 0.095 252);
+
+  --color-success-subtle: oklch(0.23 0.04 156);
+  --color-success-border: oklch(0.37 0.075 156);
+  --color-success-solid: oklch(0.46 0.105 156);
+  --color-success-text: oklch(0.805 0.1 156);
+
+  --color-warning-subtle: oklch(0.24 0.042 74);
+  --color-warning-border: oklch(0.41 0.085 74);
+  --color-warning-solid: oklch(0.64 0.14 74);
+  --color-warning-text: oklch(0.835 0.105 78);
+
+  --color-danger-subtle: oklch(0.235 0.046 25);
+  --color-danger-border: oklch(0.39 0.095 25);
+  --color-danger-solid: oklch(0.49 0.175 25);
+  --color-danger-text: oklch(0.81 0.105 25);
+
+  /* Chart telemetry accents (dark mode) */
+  --chart-grid: oklch(0.3 0.018 252);
+  --chart-line: oklch(0.74 0.115 252);
+  --chart-corridor-fill: oklch(0.68 0.12 252 / 0.16);
+  --chart-corridor-stroke: oklch(0.74 0.115 252 / 0.45);
+  --chart-yes-fill: oklch(0.65 0.12 156 / 0.09);
+  --chart-no-fill: oklch(0.65 0.16 25 / 0.08);
+  --chart-backdrop: oklch(0.06 0.015 252 / 0.7);
+
+  /* Tactile dark-mode elevation (crisp subtle rim + soft ambient drop) */
+  --shadow-border:
+    0px 0px 0px 1px oklch(1 0 0 / 0.08),
+    inset 0px 1px 0px 0px oklch(1 0 0 / 0.04),
+    0px 2px 8px 0px oklch(0 0 0 / 0.35);
+  --shadow-border-hover:
+    0px 0px 0px 1px oklch(1 0 0 / 0.15),
+    inset 0px 1px 0px 0px oklch(1 0 0 / 0.06),
+    0px 6px 18px -2px oklch(0 0 0 / 0.5);
+  --shadow-raised:
+    0px 0px 0px 1px oklch(1 0 0 / 0.12),
+    0px 12px 32px -4px oklch(0 0 0 / 0.6),
+    0px 4px 10px -2px oklch(0 0 0 / 0.4);
 }
 
 html {
@@ -118,8 +200,8 @@ body {
 }
 
 ::selection {
-  background-color: var(--color-cobalt-100);
-  color: var(--color-neutral-900);
+  background-color: var(--color-accent-subtle-hover);
+  color: var(--color-text-primary);
 }
 
 /* Precision scrollbar */
@@ -173,7 +255,8 @@ a {
   box-shadow: var(--shadow-border);
   transition:
     box-shadow 160ms var(--ease-out),
-    border-color 160ms ease;
+    border-color 160ms ease,
+    background-color 150ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -225,6 +308,7 @@ a:focus-visible {
 }
 
 .modal-backdrop {
+  background-color: var(--chart-backdrop);
   transition: opacity 220ms var(--ease-out);
 
   @starting-style {

@@ -86,6 +86,11 @@ export interface SecondaryOracleMeta {
   nonce: number;
 }
 
+export interface HistoricalPricePoint {
+  timestamp: number;
+  price8: bigint;
+}
+
 export interface WalletSigner {
   publicKey: string;
   signTransaction: (xdrStr: string) => Promise<string>;
@@ -221,6 +226,49 @@ export async function getSecondaryOracleMeta(
     isLabOverridden: Boolean(overridden),
     nonce: toNumber(nonce),
   };
+}
+
+export async function getReflectorPriceHistory(
+  asset: SupportedAsset,
+  maxRecords = 20
+): Promise<HistoricalPricePoint[]> {
+  const assetScVal = xdr.ScVal.scvVec([
+    nativeToScVal("Other", { type: "symbol" }),
+    nativeToScVal(asset, { type: "symbol" }),
+  ]);
+
+  // Reflector Testnet external oracle natively reports 14 decimals -> normalize to 8 decimals (divide by 10^6)
+  const recordAttempts = [maxRecords, 12, 6];
+  for (const count of recordAttempts) {
+    try {
+      const raw = await simulateRead(CONTRACTS.reflectorOracle, "prices", [
+        assetScVal,
+        nativeToScVal(count, { type: "u32" }),
+      ]);
+      if (!Array.isArray(raw) || raw.length === 0) continue;
+
+      const byTs = new Map<number, bigint>();
+      for (const item of raw as Array<Record<string, unknown>>) {
+        const rawPrice = toBigInt(item?.price);
+        const ts = toNumber(item?.timestamp);
+        if (rawPrice <= 0n || ts <= 0) continue;
+        // Reflector external oracle is 14 decimals -> scale down by 10^6 to 10^8
+        const normalized8 = rawPrice / 1_000_000n;
+        if (normalized8 > 0n) {
+          byTs.set(ts, normalized8);
+        }
+      }
+
+      const sorted = Array.from(byTs.entries())
+        .map(([timestamp, price8]) => ({ timestamp, price8 }))
+        .sort((a, b) => a.timestamp - b.timestamp);
+
+      if (sorted.length > 0) return sorted;
+    } catch {
+      // Try smaller window before falling back
+    }
+  }
+  return [];
 }
 
 export async function listRecentMarkets(limit = 20): Promise<MarketRecord[]> {

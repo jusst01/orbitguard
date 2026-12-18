@@ -9,6 +9,7 @@ import {
 import { formatPrice8, formatXlm } from "@/lib/format";
 import {
   type GuardSnapshot,
+  type HistoricalPricePoint,
   type MarketRecord,
   type SecondaryOracleMeta,
   type UserPosition,
@@ -17,6 +18,7 @@ import {
   createMarketOnChain,
   fundWithFriendbot,
   getLatestLedgerInfo,
+  getReflectorPriceHistory,
   getSecondaryOracleMeta,
   getUserPosition,
   getXlmBalanceStroops,
@@ -37,14 +39,17 @@ import {
 } from "@/lib/wallet";
 import { ChaosLabView, type SimulationProofResult } from "./ChaosLabView";
 import { CreateMarketModal } from "./CreateMarketModal";
+import { DocsView } from "./DocsView";
 import { Header, type WorkspaceTab } from "./Header";
 import { MarketsView } from "./MarketsView";
 import { OracleTelemetryBar } from "./OracleTelemetryBar";
+import { OverviewView } from "./OverviewView";
 import { ProofsView, type SessionTxEntry } from "./ProofsView";
 import { ToastStack, type ToastMessage } from "./ToastStack";
 
 export function OrbitGuardApp() {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("markets");
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [selectedAsset, setSelectedAsset] = useState<SupportedAsset>("XLM");
   const [ledgerSequence, setLedgerSequence] = useState<number | null>(null);
   const [snapshotsByAsset, setSnapshotsByAsset] = useState<
@@ -52,6 +57,9 @@ export function OrbitGuardApp() {
   >({});
   const [secondaryMetaByAsset, setSecondaryMetaByAsset] = useState<
     Partial<Record<SupportedAsset, SecondaryOracleMeta>>
+  >({});
+  const [historyByAsset, setHistoryByAsset] = useState<
+    Partial<Record<SupportedAsset, HistoricalPricePoint[]>>
   >({});
   const [markets, setMarkets] = useState<MarketRecord[]>([]);
   const [selectedMarketId, setSelectedMarketId] = useState<number | null>(null);
@@ -70,9 +78,32 @@ export function OrbitGuardApp() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [nowSecs, setNowSecs] = useState(() => Math.floor(Date.now() / 1000));
 
+  // Sync React theme state with the pre-hydration <head> class on mount
+  useEffect(() => {
+    const isDark = document.documentElement.classList.contains("dark");
+    setTheme(isDark ? "dark" : "light");
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      document.documentElement.classList.toggle("dark", next === "dark");
+      try {
+        window.localStorage.setItem("orbitguard-theme", next);
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  }, []);
+
+  // Deduplicate rapid identical toasts so UI never stacks duplicate cards
   const pushToast = useCallback((toast: Omit<ToastMessage, "id">) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 4));
+    setToasts((prev) => [
+      { ...toast, id },
+      ...prev.filter((t) => t.title !== toast.title),
+    ].slice(0, 3));
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 8000);
@@ -82,16 +113,19 @@ export function OrbitGuardApp() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const recordSessionTx = useCallback((entry: Omit<SessionTxEntry, "id" | "timestamp">) => {
-    setSessionTxs((prev) => [
-      {
-        ...entry,
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        timestamp: Math.floor(Date.now() / 1000),
-      },
-      ...prev,
-    ]);
-  }, []);
+  const recordSessionTx = useCallback(
+    (entry: Omit<SessionTxEntry, "id" | "timestamp">) => {
+      setSessionTxs((prev) => [
+        {
+          ...entry,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: Math.floor(Date.now() / 1000),
+        },
+        ...prev,
+      ]);
+    },
+    []
+  );
 
   const refreshWalletBalance = useCallback(async (addr: string) => {
     try {
@@ -109,11 +143,12 @@ export function OrbitGuardApp() {
         getLatestLedgerInfo(),
         listRecentMarkets(20),
         ...SUPPORTED_ASSETS.map(async (sym) => {
-          const [snap, meta] = await Promise.all([
+          const [snap, meta, history] = await Promise.all([
             inspectFeeds(sym),
             getSecondaryOracleMeta(sym),
+            getReflectorPriceHistory(sym, 20),
           ]);
-          return { sym, snap, meta };
+          return { sym, snap, meta, history };
         }),
       ]);
 
@@ -126,16 +161,24 @@ export function OrbitGuardApp() {
 
       const nextSnaps: Partial<Record<SupportedAsset, GuardSnapshot>> = {};
       const nextMeta: Partial<Record<SupportedAsset, SecondaryOracleMeta>> = {};
+      const nextHist: Partial<Record<SupportedAsset, HistoricalPricePoint[]>> =
+        {};
       for (const item of assetResults) {
         nextSnaps[item.sym] = item.snap;
         nextMeta[item.sym] = item.meta;
+        if (item.history.length > 0) {
+          nextHist[item.sym] = item.history;
+        }
       }
       setSnapshotsByAsset(nextSnaps);
       setSecondaryMetaByAsset(nextMeta);
+      setHistoryByAsset((prev) => ({ ...prev, ...nextHist }));
       setRpcError(null);
     } catch (err) {
       setRpcError(
-        err instanceof Error ? err.message : "Failed to reach Soroban Testnet RPC"
+        err instanceof Error
+          ? err.message
+          : "Failed to reach Soroban Testnet RPC"
       );
     } finally {
       setLoadingChain(false);
@@ -284,62 +327,68 @@ export function OrbitGuardApp() {
     return handleConnectJudgeWallet();
   }, [wallet, handleConnectJudgeWallet]);
 
-  const handleSyncMatchReflector = useCallback(async () => {
-    const activeW = await ensureWallet();
-    if (!activeW) return;
-    const reflector = activeSnapshot?.readings[0];
-    if (!reflector || reflector.normalizedPrice <= 0n) {
-      pushToast({
-        tone: "warning",
-        title: "Reflector price unavailable",
-        detail: "Refresh telemetry first so we can match live Reflector price.",
-      });
-      return;
-    }
-    setBusyAction("sync");
-    try {
-      const now = Math.floor(Date.now() / 1000);
-      const res = await setLabOverrideOnChain(
-        activeW,
-        selectedAsset,
-        reflector.normalizedPrice,
-        now
-      );
-      recordSessionTx({
-        label: `Sync ${selectedAsset} Secondary Feed`,
-        status: "confirmed",
-        txHash: res.hash,
-        detail: `Matched Reflector spot ${formatPrice8(reflector.normalizedPrice, selectedAsset)} (spread 0 bps, quorum 2/2).`,
-      });
-      pushToast({
-        tone: "success",
-        title: `${selectedAsset} quorum restored (2/2)`,
-        detail: `Secondary Oracle synced to ${formatPrice8(reflector.normalizedPrice, selectedAsset)}.`,
-        txHash: res.hash,
-      });
-      await Promise.all([
-        refreshChainData(),
-        refreshWalletBalance(activeW.publicKey),
-      ]);
-    } catch (err) {
-      const decoded = decodeContractError(err, "oracle");
-      pushToast({
-        tone: "danger",
-        title: "Feed sync failed",
-        detail: decoded.friendly,
-      });
-    } finally {
-      setBusyAction(null);
-    }
-  }, [
-    ensureWallet,
-    activeSnapshot,
-    selectedAsset,
-    pushToast,
-    recordSessionTx,
-    refreshChainData,
-    refreshWalletBalance,
-  ]);
+  const handleSyncMatchReflector = useCallback(
+    async (assetOverride?: SupportedAsset) => {
+      const targetAsset = assetOverride ?? selectedAsset;
+      const activeW = await ensureWallet();
+      if (!activeW) return;
+      const targetSnap = snapshotsByAsset[targetAsset];
+      const reflector = targetSnap?.readings[0];
+      if (!reflector || reflector.normalizedPrice <= 0n) {
+        pushToast({
+          tone: "warning",
+          title: "Reflector price unavailable",
+          detail:
+            "Refresh telemetry first so we can match live Reflector price.",
+        });
+        return;
+      }
+      setBusyAction("sync");
+      try {
+        const now = Math.floor(Date.now() / 1000);
+        const res = await setLabOverrideOnChain(
+          activeW,
+          targetAsset,
+          reflector.normalizedPrice,
+          now
+        );
+        recordSessionTx({
+          label: `Sync ${targetAsset} Secondary Feed`,
+          status: "confirmed",
+          txHash: res.hash,
+          detail: `Matched Reflector spot ${formatPrice8(reflector.normalizedPrice, targetAsset)} (spread 0 bps, quorum 2/2).`,
+        });
+        pushToast({
+          tone: "success",
+          title: `${targetAsset} quorum restored (2/2)`,
+          detail: `Secondary Oracle synced to ${formatPrice8(reflector.normalizedPrice, targetAsset)}.`,
+          txHash: res.hash,
+        });
+        await Promise.all([
+          refreshChainData(),
+          refreshWalletBalance(activeW.publicKey),
+        ]);
+      } catch (err) {
+        const decoded = decodeContractError(err, "oracle");
+        pushToast({
+          tone: "danger",
+          title: "Feed sync failed",
+          detail: decoded.friendly,
+        });
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [
+      ensureWallet,
+      snapshotsByAsset,
+      selectedAsset,
+      pushToast,
+      recordSessionTx,
+      refreshChainData,
+      refreshWalletBalance,
+    ]
+  );
 
   const handleInjectPreset = useCallback(
     async (kind: "pump15" | "crash12" | "stale30m") => {
@@ -373,7 +422,12 @@ export function OrbitGuardApp() {
 
       setBusyAction(kind);
       try {
-        const res = await setLabOverrideOnChain(activeW, selectedAsset, price8, ts);
+        const res = await setLabOverrideOnChain(
+          activeW,
+          selectedAsset,
+          price8,
+          ts
+        );
         recordSessionTx({
           label,
           status: "confirmed",
@@ -420,7 +474,12 @@ export function OrbitGuardApp() {
       setBusyAction("custom");
       try {
         const ts = Math.floor(Date.now() / 1000) - ageOffsetSecs;
-        const res = await setLabOverrideOnChain(activeW, selectedAsset, price8, ts);
+        const res = await setLabOverrideOnChain(
+          activeW,
+          selectedAsset,
+          price8,
+          ts
+        );
         recordSessionTx({
           label: `Custom ${selectedAsset} Lab Override`,
           status: "confirmed",
@@ -536,9 +595,20 @@ export function OrbitGuardApp() {
     async (marketId: number, side: "Yes" | "No", amountStroops: bigint) => {
       const activeW = await ensureWallet();
       if (!activeW) return;
+      const targetMarket = markets.find((m) => m.id === marketId);
+      const marketAsset = (targetMarket?.asset === "BTC" ||
+      targetMarket?.asset === "ETH"
+        ? targetMarket.asset
+        : "XLM") as SupportedAsset;
+
       setBusyAction("bet");
       try {
-        const res = await placeBetOnChain(activeW, marketId, side, amountStroops);
+        const res = await placeBetOnChain(
+          activeW,
+          marketId,
+          side,
+          amountStroops
+        );
         recordSessionTx({
           label: `Bet ${formatXlm(amountStroops, 1)} XLM ${side.toUpperCase()} on Market #${marketId}`,
           status: "confirmed",
@@ -568,12 +638,26 @@ export function OrbitGuardApp() {
             ? `Blocked by Contract (Error #${decoded.code})`
             : "Bet submission failed",
           detail: decoded.friendly,
+          actionLabel:
+            decoded.code === 14 ? `Sync ${marketAsset} Feed Now` : undefined,
+          onAction:
+            decoded.code === 14
+              ? () => void handleSyncMatchReflector(marketAsset)
+              : undefined,
         });
       } finally {
         setBusyAction(null);
       }
     },
-    [ensureWallet, recordSessionTx, pushToast, refreshChainData, refreshWalletBalance]
+    [
+      ensureWallet,
+      markets,
+      recordSessionTx,
+      pushToast,
+      refreshChainData,
+      refreshWalletBalance,
+      handleSyncMatchReflector,
+    ]
   );
 
   const handleCreateMarket = useCallback(
@@ -619,7 +703,13 @@ export function OrbitGuardApp() {
         setBusyAction(null);
       }
     },
-    [ensureWallet, recordSessionTx, pushToast, refreshChainData, refreshWalletBalance]
+    [
+      ensureWallet,
+      recordSessionTx,
+      pushToast,
+      refreshChainData,
+      refreshWalletBalance,
+    ]
   );
 
   const handleSettle = useCallback(
@@ -663,7 +753,13 @@ export function OrbitGuardApp() {
         setBusyAction(null);
       }
     },
-    [ensureWallet, recordSessionTx, pushToast, refreshChainData, refreshWalletBalance]
+    [
+      ensureWallet,
+      recordSessionTx,
+      pushToast,
+      refreshChainData,
+      refreshWalletBalance,
+    ]
   );
 
   const handleEmergencyRefund = useCallback(
@@ -700,7 +796,13 @@ export function OrbitGuardApp() {
         setBusyAction(null);
       }
     },
-    [ensureWallet, recordSessionTx, pushToast, refreshChainData, refreshWalletBalance]
+    [
+      ensureWallet,
+      recordSessionTx,
+      pushToast,
+      refreshChainData,
+      refreshWalletBalance,
+    ]
   );
 
   const handleClaim = useCallback(
@@ -737,8 +839,16 @@ export function OrbitGuardApp() {
         setBusyAction(null);
       }
     },
-    [ensureWallet, recordSessionTx, pushToast, refreshChainData, refreshWalletBalance]
+    [
+      ensureWallet,
+      recordSessionTx,
+      pushToast,
+      refreshChainData,
+      refreshWalletBalance,
+    ]
   );
+
+  const showTelemetryBar = activeTab === "markets" || activeTab === "chaos";
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -749,6 +859,8 @@ export function OrbitGuardApp() {
         wallet={wallet}
         xlmBalance={xlmBalance}
         walletBusy={walletBusy}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onConnectFreighter={handleConnectFreighter}
         onConnectJudgeWallet={async () => {
           await handleConnectJudgeWallet();
@@ -774,21 +886,40 @@ export function OrbitGuardApp() {
           </div>
         ) : null}
 
-        {/* First-Viewport Signature Instrument */}
-        <OracleTelemetryBar
-          asset={selectedAsset}
-          onSelectAsset={setSelectedAsset}
-          snapshot={activeSnapshot}
-          secondaryMeta={activeSecondaryMeta}
-          loading={loadingChain}
-          onRefresh={() => void refreshChainData()}
-          onOpenChaosLab={() => setActiveTab("chaos")}
-          onQuickSyncFeed={() => void handleSyncMatchReflector()}
-          syncingFeed={busyAction === "sync"}
-          walletConnected={wallet !== null}
-        />
+        {/* Operational Signature Telemetry Bar on Markets & Chaos Lab */}
+        {showTelemetryBar ? (
+          <OracleTelemetryBar
+            asset={selectedAsset}
+            onSelectAsset={setSelectedAsset}
+            snapshot={activeSnapshot}
+            secondaryMeta={activeSecondaryMeta}
+            loading={loadingChain}
+            onRefresh={() => void refreshChainData()}
+            onOpenChaosLab={() => setActiveTab("chaos")}
+            onQuickSyncFeed={() => void handleSyncMatchReflector(selectedAsset)}
+            syncingFeed={busyAction === "sync"}
+            walletConnected={wallet !== null}
+          />
+        ) : null}
 
-        {/* Workspace Content */}
+        {/* Workspace Views */}
+        {activeTab === "overview" ? (
+          <OverviewView
+            ledgerSequence={ledgerSequence}
+            markets={markets}
+            snapshotsByAsset={snapshotsByAsset}
+            walletConnected={wallet !== null}
+            onNavigate={setActiveTab}
+            onConnectJudgeWallet={async () => {
+              await handleConnectJudgeWallet();
+            }}
+            onQuickSyncXlm={async () => {
+              await handleSyncMatchReflector("XLM");
+            }}
+            busyAction={busyAction}
+          />
+        ) : null}
+
         {activeTab === "markets" ? (
           <MarketsView
             markets={markets}
@@ -804,6 +935,9 @@ export function OrbitGuardApp() {
               }
             }}
             snapshotsByAsset={snapshotsByAsset}
+            secondaryMetaByAsset={secondaryMetaByAsset}
+            historyByAsset={historyByAsset}
+            loadingChain={loadingChain}
             position={position}
             walletConnected={wallet !== null}
             busyAction={busyAction}
@@ -816,6 +950,7 @@ export function OrbitGuardApp() {
             onConnectJudgeWallet={async () => {
               await handleConnectJudgeWallet();
             }}
+            onSyncFeedForAsset={handleSyncMatchReflector}
             onOpenChaosLabForAsset={(sym) => {
               setSelectedAsset(sym);
               setActiveTab("chaos");
@@ -832,7 +967,7 @@ export function OrbitGuardApp() {
             walletConnected={wallet !== null}
             busyAction={busyAction}
             simProof={simProof}
-            onSyncMatchReflector={handleSyncMatchReflector}
+            onSyncMatchReflector={() => handleSyncMatchReflector(selectedAsset)}
             onInjectPreset={handleInjectPreset}
             onInjectCustom={handleInjectCustom}
             onClearOverride={handleClearOverride}
@@ -844,6 +979,8 @@ export function OrbitGuardApp() {
         ) : null}
 
         {activeTab === "proofs" ? <ProofsView sessionTxs={sessionTxs} /> : null}
+
+        {activeTab === "docs" ? <DocsView onNavigate={setActiveTab} /> : null}
       </main>
 
       <footer className="mt-10 border-t border-separator bg-bg-surface">
@@ -852,9 +989,18 @@ export function OrbitGuardApp() {
             OrbitGuard · Multi-Oracle Circuit-Breaker Prediction Market ·
             Stellar Hacks: Full Orbit
           </span>
-          <span className="font-mono tabular">
-            Stellar Protocol 30 (Bell) · SEP-40 + SEP-41 · 0% Fee Testnet
-          </span>
+          <div className="flex flex-wrap items-center gap-4 font-mono tabular">
+            <button
+              type="button"
+              onClick={() => setActiveTab("docs")}
+              className="text-accent-text hover:underline"
+            >
+              Whitepaper &amp; Roadmap
+            </button>
+            <span>
+              Stellar Protocol 30 (Bell) · SEP-40 + SEP-41 · 0% Fee Testnet
+            </span>
+          </div>
         </div>
       </footer>
 

@@ -22,7 +22,7 @@ All components reference semantic tokens (`--color-*`) mapped to constant-hue OK
 | Warning / Locked | `--color-warning-solid` | `oklch(0.52 0.14 64)` | Locked phase & active lab overrides |
 | Danger / Tripped / NO | `--color-danger-solid` | `oklch(0.475 0.182 25)` | Circuit breaker tripped & NO outcomes |
 
-Verified via `web/scripts/check-contrast.mjs` (every foreground/background pair ≥ 4.5:1 WCAG 2.1 AA, zero out-of-gamut tokens).
+Verified via `web/scripts/check-contrast.mjs` across **both Light Mode and Dark Mode (`html.dark`)** — all 46 tokens 100% sRGB in-gamut, all 42/42 foreground/background pairs ≥ 4.5:1 WCAG 2.1 AA, zero FOUC via pre-hydration `<head>` theme script persisted in `localStorage`.
 
 ## Typography
 - **Display / Headings:** `Bricolage Grotesque` (500, 600, 700), tight negative tracking (`-0.015em` to `-0.02em`), `text-wrap: balance`.

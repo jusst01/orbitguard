@@ -16,13 +16,18 @@ export const metadata: Metadata = {
     "Multi-oracle circuit-breaker binary options & prediction market live on Stellar Protocol 30 Testnet. Reflector SEP-40 + Ed25519 Signed Secondary Oracle + Live Attack Lab.",
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('orbitguard-theme');var d=s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="min-h-screen antialiased">{children}</body>
     </html>
   );

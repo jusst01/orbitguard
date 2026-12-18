@@ -9,6 +9,7 @@ import {
   Clock,
   Lock,
   Plus,
+  RefreshCw,
   RotateCcw,
   Scale,
   ShieldAlert,
@@ -27,9 +28,12 @@ import {
 } from "@/lib/format";
 import type {
   GuardSnapshot,
+  HistoricalPricePoint,
   MarketRecord,
+  SecondaryOracleMeta,
   UserPosition,
 } from "@/lib/soroban";
+import { MarketOracleChart } from "./MarketOracleChart";
 
 type FilterState = "all" | "open" | "locked" | "settled";
 
@@ -38,6 +42,9 @@ interface MarketsViewProps {
   selectedMarketId: number | null;
   onSelectMarket: (market: MarketRecord) => void;
   snapshotsByAsset: Partial<Record<SupportedAsset, GuardSnapshot>>;
+  secondaryMetaByAsset: Partial<Record<SupportedAsset, SecondaryOracleMeta>>;
+  historyByAsset: Partial<Record<SupportedAsset, HistoricalPricePoint[]>>;
+  loadingChain: boolean;
   position: UserPosition | null;
   walletConnected: boolean;
   busyAction: string | null;
@@ -52,6 +59,7 @@ interface MarketsViewProps {
   onEmergencyRefund: (marketId: number) => Promise<void>;
   onClaim: (marketId: number) => Promise<void>;
   onConnectJudgeWallet: () => Promise<void>;
+  onSyncFeedForAsset: (asset: SupportedAsset) => Promise<void>;
   onOpenChaosLabForAsset: (asset: SupportedAsset) => void;
 }
 
@@ -60,7 +68,14 @@ const QUICK_STAKES = ["5", "10", "25", "50"];
 function derivePhase(
   m: MarketRecord,
   nowSecs: number
-): "open" | "locked" | "expired" | "emergency" | "settled-yes" | "settled-no" | "refunded" {
+):
+  | "open"
+  | "locked"
+  | "expired"
+  | "emergency"
+  | "settled-yes"
+  | "settled-no"
+  | "refunded" {
   if (m.status === "SettledYes") return "settled-yes";
   if (m.status === "SettledNo") return "settled-no";
   if (m.status === "Refunded") return "refunded";
@@ -128,6 +143,9 @@ export function MarketsView({
   selectedMarketId,
   onSelectMarket,
   snapshotsByAsset,
+  secondaryMetaByAsset,
+  historyByAsset,
+  loadingChain,
   position,
   walletConnected,
   busyAction,
@@ -138,6 +156,7 @@ export function MarketsView({
   onEmergencyRefund,
   onClaim,
   onConnectJudgeWallet,
+  onSyncFeedForAsset,
   onOpenChaosLabForAsset,
 }: MarketsViewProps) {
   const [filter, setFilter] = useState<FilterState>("all");
@@ -150,7 +169,9 @@ export function MarketsView({
       if (filter === "all") return true;
       if (filter === "open") return phase === "open";
       if (filter === "locked")
-        return phase === "locked" || phase === "expired" || phase === "emergency";
+        return (
+          phase === "locked" || phase === "expired" || phase === "emergency"
+        );
       return (
         phase === "settled-yes" ||
         phase === "settled-no" ||
@@ -162,8 +183,14 @@ export function MarketsView({
   const selectedMarket =
     markets.find((m) => m.id === selectedMarketId) ?? filteredMarkets[0] ?? null;
 
-  const selectedAsset = (selectedMarket?.asset ?? "XLM") as SupportedAsset;
+  const selectedAsset = (selectedMarket?.asset === "BTC" ||
+  selectedMarket?.asset === "ETH"
+    ? selectedMarket.asset
+    : "XLM") as SupportedAsset;
   const assetSnap = snapshotsByAsset[selectedAsset] ?? null;
+  const assetMeta = secondaryMetaByAsset[selectedAsset] ?? null;
+  const assetHistory = historyByAsset[selectedAsset] ?? [];
+
   const spotPrice =
     assetSnap && assetSnap.medianPrice > 0n
       ? assetSnap.medianPrice
@@ -206,18 +233,25 @@ export function MarketsView({
     return 0n;
   }, [selectedMarket, position]);
 
+  const isStaleFault = Boolean(
+    assetSnap && !assetSnap.healthy && assetSnap.errorCode === 4
+  );
+  const isSpreadFault = Boolean(
+    assetSnap && !assetSnap.healthy && assetSnap.errorCode === 5
+  );
+
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-      {/* Left 7 cols: Live On-Chain Markets Ledger */}
-      <section className="space-y-4 lg:col-span-7">
+      {/* Left 7 cols: Per-Market Live Oracle Corridor Chart + Markets Ledger */}
+      <section className="space-y-5 lg:col-span-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold leading-[1.15] tracking-[-0.02em] text-text-primary">
               Binary options markets
             </h1>
             <p className="mt-1 text-sm text-text-secondary">
-              Zero-LP-risk pari-mutuel pools in real Testnet XLM with pre-bet
-              &amp; settlement oracle circuit breakers.
+              Zero-LP-risk pari-mutuel pools in real Testnet XLM with live
+              ±200 bps oracle corridor visualization.
             </p>
           </div>
 
@@ -230,6 +264,18 @@ export function MarketsView({
             <span>Create Market</span>
           </button>
         </div>
+
+        {/* Unique OrbitGuard Signature Chart for Selected Market */}
+        {selectedMarket ? (
+          <MarketOracleChart
+            market={selectedMarket}
+            history={assetHistory}
+            snapshot={assetSnap}
+            secondaryMeta={assetMeta}
+            loading={loadingChain}
+            onOpenChaosLab={onOpenChaosLabForAsset}
+          />
+        ) : null}
 
         {/* Status filters */}
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -294,6 +340,27 @@ export function MarketsView({
                   : "—";
               const isSelected = selectedMarket?.id === market.id;
 
+              const mAsset = (market.asset === "BTC" || market.asset === "ETH"
+                ? market.asset
+                : "XLM") as SupportedAsset;
+              const mSnap = snapshotsByAsset[mAsset];
+              const mSpot =
+                mSnap && mSnap.medianPrice > 0n
+                  ? mSnap.medianPrice
+                  : mSnap?.readings[0]?.normalizedPrice ?? 0n;
+              const mDeltaPct =
+                mSpot > 0n && market.strikePrice > 0n
+                  ? ((Number(mSpot) - Number(market.strikePrice)) /
+                      Number(market.strikePrice)) *
+                    100
+                  : null;
+              const mYesItm =
+                mSpot > 0n && market.strikePrice > 0n
+                  ? market.isAbove
+                    ? mSpot >= market.strikePrice
+                    : mSpot < market.strikePrice
+                  : null;
+
               const timeLabel =
                 phase === "open"
                   ? `Locks in ${formatDuration(market.lockTime - nowSecs)}`
@@ -311,9 +378,7 @@ export function MarketsView({
                   type="button"
                   onClick={() => onSelectMarket(market)}
                   className={`surface-card surface-card-interactive pressable block w-full rounded-2xl p-4 text-left ${
-                    isSelected
-                      ? "ring-2 ring-accent-solid"
-                      : ""
+                    isSelected ? "ring-2 ring-accent-solid" : ""
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -345,6 +410,19 @@ export function MarketsView({
                           <span className="font-mono tabular">
                             {formatPrice8(market.strikePrice, market.asset)}
                           </span>
+                          {mDeltaPct !== null && mYesItm !== null ? (
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular ${
+                                mYesItm
+                                  ? "bg-success-subtle text-success-text"
+                                  : "bg-danger-subtle text-danger-text"
+                              }`}
+                            >
+                              {mDeltaPct >= 0 ? "+" : ""}
+                              {mDeltaPct.toFixed(1)}% ·{" "}
+                              {mYesItm ? "YES" : "NO"}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="mt-0.5 flex items-center gap-2 font-mono text-xs text-text-muted tabular">
                           <Clock
@@ -463,9 +541,9 @@ export function MarketsView({
               </div>
             </div>
 
-            {/* Oracle Circuit Warning if unhealthy */}
+            {/* Fail-Closed Oracle Circuit Notice with 1-Click Recovery */}
             {assetSnap && !assetSnap.healthy && selectedPhase === "open" ? (
-              <div className="mt-4 rounded-xl border border-danger-border bg-danger-subtle p-3">
+              <div className="mt-4 rounded-xl border border-danger-border bg-danger-subtle p-3.5">
                 <div className="flex items-start gap-2.5">
                   <ShieldAlert
                     size={16}
@@ -473,32 +551,53 @@ export function MarketsView({
                     absoluteStrokeWidth
                     className="mt-0.5 shrink-0 text-danger-solid"
                   />
-                  <div className="text-xs leading-[1.45] text-danger-text">
+                  <div className="min-w-0 flex-1 text-xs leading-[1.45] text-danger-text">
                     <p className="font-semibold">
-                      Oracle Guard is currently tripped (Error #
-                      {assetSnap.errorCode === 4
-                        ? "14 Stale/Quorum"
-                        : assetSnap.errorCode === 5
-                          ? "15 Spread >200 bps"
-                          : "16 Jump"}
-                      ).
+                      {isStaleFault
+                        ? `Fail-closed guard active (Error #14 · ${selectedAsset} secondary feed >900s old)`
+                        : isSpreadFault
+                          ? `Manipulation blocked (Error #15 · Spread >200 bps)`
+                          : `Oracle Guard tripped (Error #16 · Jump >10%)`}
                     </p>
-                    <p className="mt-0.5">
-                      Submitting a bet now will trigger a real on-chain Soroban
-                      revert — or sync the feed in Chaos Lab first.
+                    <p className="mt-1">
+                      {isStaleFault
+                        ? "By design, OrbitGuard refuses single-oracle betting. Sync the Secondary Oracle below to restore 2/2 quorum instantly."
+                        : "Cross-feed deviation exceeded 2.00%. Clear the attack override in Chaos Lab before betting or settling."}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => onOpenChaosLabForAsset(selectedAsset)}
-                      className="mt-1.5 inline-flex items-center gap-1 font-semibold underline underline-offset-2"
-                    >
-                      <span>Open {selectedAsset} Chaos Lab</span>
-                      <ArrowRight
-                        size={12}
-                        strokeWidth={2}
-                        absoluteStrokeWidth
-                      />
-                    </button>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                      {isStaleFault ? (
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() => void onSyncFeedForAsset(selectedAsset)}
+                          className="pressable inline-flex items-center gap-1.5 rounded-lg bg-accent-solid px-3 py-1.5 text-xs font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            size={12}
+                            strokeWidth={2}
+                            absoluteStrokeWidth
+                            className={busyAction === "sync" ? "animate-spin" : ""}
+                          />
+                          <span>
+                            {busyAction === "sync"
+                              ? "Syncing on-chain…"
+                              : `Sync ${selectedAsset} Feed Now (Restore 2/2)`}
+                          </span>
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => onOpenChaosLabForAsset(selectedAsset)}
+                        className="inline-flex items-center gap-1 font-semibold underline underline-offset-2"
+                      >
+                        <span>Open {selectedAsset} Chaos Lab</span>
+                        <ArrowRight
+                          size={12}
+                          strokeWidth={2}
+                          absoluteStrokeWidth
+                        />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -609,7 +708,62 @@ export function MarketsView({
                   </div>
                 </div>
 
-                {walletConnected ? (
+                {!walletConnected ? (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={onConnectJudgeWallet}
+                    className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
+                  >
+                    <span>Connect 1-Click Testnet Judge Wallet to Bet</span>
+                  </button>
+                ) : assetSnap && !assetSnap.healthy ? (
+                  <div className="space-y-2">
+                    {isStaleFault ? (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => void onSyncFeedForAsset(selectedAsset)}
+                        className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          size={15}
+                          strokeWidth={2}
+                          absoluteStrokeWidth
+                          className={busyAction === "sync" ? "animate-spin" : ""}
+                        />
+                        <span>
+                          {busyAction === "sync"
+                            ? `Syncing ${selectedAsset} Feed…`
+                            : `Sync ${selectedAsset} Feed to Unlock Betting`}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onOpenChaosLabForAsset(selectedAsset)}
+                        className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover"
+                      >
+                        <span>Resolve {selectedAsset} Fault in Chaos Lab</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={busyAction !== null || stakeStroops <= 0n}
+                      onClick={() =>
+                        onPlaceBet(selectedMarket.id, side, stakeStroops)
+                      }
+                      className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl border border-danger-border bg-bg-surface px-4 py-2 text-xs font-semibold text-danger-text hover:bg-danger-subtle disabled:opacity-50"
+                    >
+                      <span>
+                        {busyAction === "bet"
+                          ? "Simulating Guard Revert…"
+                          : `Verify On-Chain Revert (Expect Error #${isStaleFault ? "14" : "15"})`}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
                     disabled={busyAction !== null || stakeStroops <= 0n}
@@ -625,19 +779,8 @@ export function MarketsView({
                     <span>
                       {busyAction === "bet"
                         ? "Submitting to Protocol 30…"
-                        : assetSnap && !assetSnap.healthy
-                          ? `Test-Submit ${stakeInput || "0"} XLM (Expect Guard Revert)`
-                          : `Place ${stakeInput || "0"} XLM on ${side.toUpperCase()}`}
+                        : `Place ${stakeInput || "0"} XLM on ${side.toUpperCase()}`}
                     </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={onConnectJudgeWallet}
-                    className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
-                  >
-                    <span>Connect 1-Click Testnet Judge Wallet to Bet</span>
                   </button>
                 )}
               </div>
