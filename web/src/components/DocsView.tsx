@@ -78,7 +78,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
       </aside>
 
       {/* Main Whitepaper Editorial Column (Read mode: 65-72ch measure) */}
-      <article className="surface-card space-y-10 rounded-2xl p-6 sm:p-8 lg:col-span-9">
+      <article className="surface-card min-w-0 space-y-10 rounded-2xl p-6 sm:p-8 lg:col-span-9">
         <header className="border-b border-separator pb-6">
           <h1 className="text-2xl font-semibold leading-[1.15] tracking-[-0.02em] text-text-primary sm:text-3xl">
             OrbitGuard Technical Whitepaper, Continuity &amp; Roadmap
@@ -548,7 +548,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             ))}
           </div>
 
-          <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-[11px] text-text-muted">
+          <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-[11px] text-text-muted break-all">
             Verified Protocol 30 Testnet Contracts · Guard:{" "}
             <span className="text-text-primary">{CONTRACTS.oracleGuard}</span> ·
             Market:{" "}
