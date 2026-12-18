@@ -254,3 +254,104 @@ fn rejects_far_future_timestamp_spoof() {
     let res = guard.try_get_guarded_price(&xlm);
     assert_eq!(res, Err(Ok(GuardError::InsufficientFreshFeeds)));
 }
+
+/// Regression test for Muse 2 C1: massive 1e38 spoof must NOT bypass spread_bps via saturating_mul.
+#[test]
+fn blocks_huge_1e38_spoof_arithmetic_saturation_bypass() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (guard, refl, sec) = setup_two_feeds(&env, now);
+
+    let xlm = Symbol::new(&env, "XLM");
+    refl.set(&xlm, &12_000_000_000_000i128, &now); // $0.12 (14 dec -> 12_000_000)
+    // 10^38 spoof (previously caused (max-min).saturating_mul(10_000) / median == 3 <= 200!)
+    sec.set(&xlm, &100_000_000_000_000_000_000_000_000_000_000_000_000i128, &now);
+
+    let res = guard.try_get_guarded_price(&xlm);
+    assert_eq!(res, Err(Ok(GuardError::OracleDeviationExceeded)));
+
+    // Also confirm i128::MAX does not panic in median computation
+    sec.set(&xlm, &i128::MAX, &now);
+    let snap = guard.inspect_feeds(&xlm);
+    assert!(!snap.healthy);
+    assert_eq!(snap.error_code, GuardError::OracleDeviationExceeded as u32);
+    assert_eq!(snap.spread_bps, u32::MAX);
+}
+
+#[contract]
+pub struct PanickingOracle;
+
+#[contractimpl]
+impl PanickingOracle {
+    pub fn decimals(_env: Env) -> u32 {
+        panic!("broken feed");
+    }
+    pub fn lastprice(_env: Env, _asset: Asset) -> Option<PriceData> {
+        panic!("broken feed");
+    }
+}
+
+/// Regression test for Muse 2 H4: 3-of-5 quorum tolerates 1 panicking feed AND drops 1 spoofed outlier.
+#[test]
+fn three_of_five_quorum_tolerates_panicking_feed_and_drops_single_outlier() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    env.ledger().with_mut(|li| li.timestamp = now);
+
+    let admin = Address::generate(&env);
+    let f1 = env.register(MockSecondary8, ());
+    let f2 = env.register(MockSecondary8, ());
+    let f3 = env.register(MockSecondary8, ());
+    let f4 = env.register(MockSecondary8, ());
+    let f5 = env.register(PanickingOracle, ());
+
+    let c1 = MockSecondary8Client::new(&env, &f1);
+    let c2 = MockSecondary8Client::new(&env, &f2);
+    let c3 = MockSecondary8Client::new(&env, &f3);
+    let c4 = MockSecondary8Client::new(&env, &f4);
+
+    let guard_id = env.register(OracleGuardContract, ());
+    let guard = OracleGuardContractClient::new(&env, &guard_id);
+    guard.init(
+        &admin,
+        &vec![&env, f1, f2, f3, f4, f5],
+        &3u32,
+        &900u64,
+        &200u32,
+        &1000u32,
+    );
+
+    let xlm = Symbol::new(&env, "XLM");
+    // 3 honest feeds clustered tightly around $0.1200 + 1 spoofed +50% outlier + 1 panicking feed
+    c1.set(&xlm, &12_000_000, &now);
+    c2.set(&xlm, &12_050_000, &now);
+    c3.set(&xlm, &11_980_000, &now);
+    c4.set(&xlm, &18_000_000, &now); // +50% outlier spoof
+
+    let gp = guard.get_guarded_price(&xlm);
+    assert_eq!(gp.price, 12_000_000);
+    assert_eq!(gp.fresh_count, 3);
+    assert!(gp.spread_bps <= 200);
+}
+
+#[test]
+fn rejects_duplicate_feeds_in_init_and_update() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let f1 = env.register(MockSecondary8, ());
+    let guard_id = env.register(OracleGuardContract, ());
+    let guard = OracleGuardContractClient::new(&env, &guard_id);
+
+    let res = guard.try_init(
+        &admin,
+        &vec![&env, f1.clone(), f1.clone()],
+        &2u32,
+        &900u64,
+        &200u32,
+        &1000u32,
+    );
+    assert_eq!(res, Err(Ok(GuardError::InvalidConfig)));
+}

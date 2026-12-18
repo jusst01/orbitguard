@@ -289,3 +289,61 @@ fn list_recent_markets_returns_latest_first() {
     assert_eq!(recent.get(0).unwrap().id, 3);
     assert_eq!(recent.get(1).unwrap().id, 2);
 }
+
+/// Regression test for Muse 2 H2: losers cannot cancel a valid market via emergency refund while oracle is healthy.
+#[test]
+fn rejects_emergency_refund_when_oracle_is_healthy() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, _token, _mint, alice, bob) = setup_market_env(&env, now);
+
+    let xlm = Symbol::new(&env, "XLM");
+    guard.set_state(&xlm, &11_800_000, &true, &0);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    pm.place_bet(&alice, &id, &Side::Yes, &100_000_000);
+    pm.place_bet(&bob, &id, &Side::No, &100_000_000);
+
+    // Even well past grace period, if oracle is healthy, emergency refund MUST revert!
+    env.ledger().with_mut(|li| li.timestamp = now + 120 + 2_000);
+    guard.set_state(&xlm, &12_500_000, &true, &0);
+    assert_eq!(
+        pm.try_trigger_emergency_refund(&id),
+        Err(Ok(MarketError::OracleHealthyCannotEmergencyRefund))
+    );
+}
+
+/// Regression test for Muse 2 M1: 1-stroop dust bet cannot sabotage 1-sided auto-refund.
+#[test]
+fn rejects_dust_bet_below_minimum_stake() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, _token, _mint, alice, bob) = setup_market_env(&env, now);
+
+    let xlm = Symbol::new(&env, "XLM");
+    guard.set_state(&xlm, &11_800_000, &true, &0);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    pm.place_bet(&alice, &id, &Side::Yes, &1_000_000_000);
+
+    // 1 stroop (< MIN_BET_STROOPS = 0.1 XLM) must fail
+    assert_eq!(
+        pm.try_place_bet(&bob, &id, &Side::No, &1),
+        Err(Ok(MarketError::InvalidAmount))
+    );
+}
+
+/// Regression test for Muse 2 M4: expiry_time must be strictly greater than lock_time.
+#[test]
+fn rejects_zero_length_lock_to_expiry_window() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, _guard, _token, _mint, alice, _bob) = setup_market_env(&env, now);
+
+    let xlm = Symbol::new(&env, "XLM");
+    assert_eq!(
+        pm.try_create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 60), &true),
+        Err(Ok(MarketError::InvalidMarketParams))
+    );
+}

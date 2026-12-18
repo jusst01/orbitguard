@@ -6,8 +6,11 @@ use soroban_sdk::{
     Address, Env, Symbol, Vec,
 };
 
-const INSTANCE_BUMP_THRESHOLD: u32 = 17_280;
-const INSTANCE_BUMP_AMOUNT: u32 = 518_400;
+pub const MIN_BET_STROOPS: i128 = 1_000_000; // 0.1 XLM minimum stake (prevents 1-stroop dust sabotage)
+const INSTANCE_BUMP_THRESHOLD: u32 = 259_200; // ~15 days (above Testnet default ~7d)
+const INSTANCE_BUMP_AMOUNT: u32 = 518_400; // ~30 days
+const PERSISTENT_BUMP_THRESHOLD: u32 = 259_200;
+const PERSISTENT_BUMP_AMOUNT: u32 = 518_400;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -29,6 +32,7 @@ pub enum MarketError {
     OracleInsufficientFeeds = 14,
     OracleDeviationExceeded = 15,
     OraclePriceJumpExceeded = 16,
+    OracleHealthyCannotEmergencyRefund = 17,
 }
 
 #[contracttype]
@@ -154,6 +158,12 @@ impl PredictionMarketContract {
             .extend_ttl(INSTANCE_BUMP_THRESHOLD, INSTANCE_BUMP_AMOUNT);
     }
 
+    fn bump_persistent(env: &Env, key: &DataKey) {
+        env.storage()
+            .persistent()
+            .extend_ttl(key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_AMOUNT);
+    }
+
     fn load_config(env: &Env) -> Result<MarketConfig, MarketError> {
         env.storage()
             .instance()
@@ -210,6 +220,15 @@ impl PredictionMarketContract {
         Ok(())
     }
 
+    pub fn update_oracle_guard(env: Env, new_oracle_guard: Address) -> Result<(), MarketError> {
+        let mut cfg = Self::load_config(&env)?;
+        cfg.admin.require_auth();
+        cfg.oracle_guard = new_oracle_guard;
+        env.storage().instance().set(&DataKey::Config, &cfg);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
     pub fn get_config(env: Env) -> Result<MarketConfig, MarketError> {
         Self::load_config(&env)
     }
@@ -227,8 +246,8 @@ impl PredictionMarketContract {
         creator.require_auth();
 
         let now = env.ledger().timestamp();
-        // CAP-0088 safe: require strict future lock_time and expiry_time >= lock_time
-        if strike_price <= 0 || lock_time <= now || expiry_time < lock_time {
+        // CAP-0088 safe: require strict future lock_time and strictly positive lock-to-expiry window
+        if strike_price <= 0 || lock_time <= now || expiry_time <= lock_time {
             return Err(MarketError::InvalidMarketParams);
         }
 
@@ -256,10 +275,10 @@ impl PredictionMarketContract {
             settled_at: 0,
         };
 
+        let market_key = DataKey::Market(next_id);
         env.storage().instance().set(&DataKey::MarketCount, &next_id);
-        env.storage()
-            .persistent()
-            .set(&DataKey::Market(next_id), &market);
+        env.storage().persistent().set(&market_key, &market);
+        Self::bump_persistent(&env, &market_key);
         Self::bump_instance(&env);
 
         MarketCreated {
@@ -286,7 +305,7 @@ impl PredictionMarketContract {
         let cfg = Self::load_config(&env)?;
         bettor.require_auth();
 
-        if amount <= 0 {
+        if amount < MIN_BET_STROOPS {
             return Err(MarketError::InvalidAmount);
         }
 
@@ -311,10 +330,7 @@ impl PredictionMarketContract {
             return Err(Self::map_guard_error_code(snap.error_code));
         }
 
-        // Pull real collateral (Testnet XLM SAC) into escrow
-        let token = TokenClient::new(&env, &cfg.collateral_token);
-        token.transfer(&bettor, &env.current_contract_address(), &amount);
-
+        let market_key = DataKey::Market(market_id);
         let pos_key = DataKey::Position(market_id, bettor.clone());
         let mut pos: Position = env.storage().persistent().get(&pos_key).unwrap_or(Position {
             yes_stake: 0,
@@ -345,11 +361,16 @@ impl PredictionMarketContract {
             }
         }
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Market(market_id), &market);
+        // Checks-Effects-Interactions: persist updated pools & position before SAC transfer
+        env.storage().persistent().set(&market_key, &market);
+        Self::bump_persistent(&env, &market_key);
         env.storage().persistent().set(&pos_key, &pos);
+        Self::bump_persistent(&env, &pos_key);
         Self::bump_instance(&env);
+
+        // Pull real collateral (Testnet XLM SAC) into escrow
+        let token = TokenClient::new(&env, &cfg.collateral_token);
+        token.transfer(&bettor, &env.current_contract_address(), &amount);
 
         BetPlaced {
             market_id,
@@ -403,9 +424,9 @@ impl PredictionMarketContract {
             };
         }
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Market(market_id), &market);
+        let market_key = DataKey::Market(market_id);
+        env.storage().persistent().set(&market_key, &market);
+        Self::bump_persistent(&env, &market_key);
         Self::bump_instance(&env);
 
         MarketSettled {
@@ -421,8 +442,9 @@ impl PredictionMarketContract {
 
     /// Permissionless escape hatch guaranteeing user funds can never be trapped if
     /// oracle feeds stay tripped/offline past `expiry_time + grace_period`.
+    /// Rejects refund attempts while oracle feeds are healthy (forcing clean settlement instead).
     pub fn trigger_emergency_refund(env: Env, market_id: u64) -> Result<Market, MarketError> {
-        let _cfg = Self::load_config(&env)?;
+        let cfg = Self::load_config(&env)?;
         let mut market = Self::load_market(&env, market_id)?;
 
         if market.status != MarketStatus::Open {
@@ -434,12 +456,20 @@ impl PredictionMarketContract {
             return Err(MarketError::GracePeriodNotElapsed);
         }
 
+        // Verify oracle is genuinely unhealthy/unavailable so losers cannot cancel valid settled markets
+        let guard = OracleGuardClient::new(&env, &cfg.oracle_guard);
+        if let Ok(Ok(snap)) = guard.try_inspect_feeds(&market.asset) {
+            if snap.healthy {
+                return Err(MarketError::OracleHealthyCannotEmergencyRefund);
+            }
+        }
+
         market.status = MarketStatus::Refunded;
         market.settled_at = now;
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Market(market_id), &market);
+        let market_key = DataKey::Market(market_id);
+        env.storage().persistent().set(&market_key, &market);
+        Self::bump_persistent(&env, &market_key);
         Self::bump_instance(&env);
 
         EmergencyRefundTriggered {
@@ -511,6 +541,7 @@ impl PredictionMarketContract {
         // Checks-Effects-Interactions: mark claimed before external token transfer
         pos.claimed = true;
         env.storage().persistent().set(&pos_key, &pos);
+        Self::bump_persistent(&env, &pos_key);
         Self::bump_instance(&env);
 
         let token = TokenClient::new(&env, &cfg.collateral_token);

@@ -7,8 +7,12 @@ use soroban_sdk::{
 
 pub const TARGET_DECIMALS: u32 = 8;
 pub const MAX_FUTURE_SKEW_SECS: u64 = 60;
-const INSTANCE_BUMP_THRESHOLD: u32 = 17_280;
-const INSTANCE_BUMP_AMOUNT: u32 = 518_400;
+pub const MAX_FEEDS: u32 = 16;
+pub const MAX_DEVIATION_BPS_LIMIT: u32 = 5_000;
+const INSTANCE_BUMP_THRESHOLD: u32 = 259_200; // ~15 days (above Testnet default ~7d)
+const INSTANCE_BUMP_AMOUNT: u32 = 518_400; // ~30 days
+const PERSISTENT_BUMP_THRESHOLD: u32 = 259_200;
+const PERSISTENT_BUMP_AMOUNT: u32 = 518_400;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -63,6 +67,19 @@ impl OracleGuardContract {
             .ok_or(GuardError::NotInitialized)
     }
 
+    fn has_duplicate_feeds(feeds: &Vec<Address>) -> bool {
+        let len = feeds.len();
+        for i in 0..len {
+            let a = feeds.get(i).unwrap();
+            for j in (i + 1)..len {
+                if a == feeds.get(j).unwrap() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn normalize_price(raw: i128, decimals: u32) -> Option<i128> {
         if raw <= 0 || decimals > 38 {
             return None;
@@ -80,6 +97,34 @@ impl OracleGuardContract {
             Some(normalized)
         } else {
             None
+        }
+    }
+
+    /// Overflow-safe basis-point calculation. On i128 multiplication overflow (e.g. 1e38 spoof),
+    /// returns u32::MAX so the circuit breaker always trips instead of saturating/bypassing.
+    fn calc_bps(diff: i128, base: i128) -> u32 {
+        if diff <= 0 {
+            return 0;
+        }
+        if base <= 0 {
+            return u32::MAX;
+        }
+        match diff.checked_mul(10_000).and_then(|v| v.checked_div(base)) {
+            Some(v) if v <= u32::MAX as i128 => v as u32,
+            _ => u32::MAX,
+        }
+    }
+
+    /// Overflow-safe median over a non-empty sorted vector.
+    fn sorted_median(sorted: &Vec<i128>) -> i128 {
+        let len = sorted.len();
+        let mid = len / 2;
+        if len % 2 == 1 {
+            sorted.get(mid).unwrap()
+        } else {
+            let a = sorted.get(mid - 1).unwrap();
+            let b = sorted.get(mid).unwrap();
+            a + (b - a) / 2
         }
     }
 
@@ -110,15 +155,40 @@ impl OracleGuardContract {
         for i in 0..config.feeds.len() {
             let feed_addr = config.feeds.get(i).unwrap();
             let client = Sep40Client::new(env, &feed_addr);
-            let decimals = client.decimals();
-            match client.lastprice(&sep40_asset) {
+
+            // Fault-tolerant SEP-40 reads: one panicking/archived feed never aborts quorum evaluation.
+            let decimals = match client.try_decimals() {
+                Ok(Ok(d)) => d,
+                _ => {
+                    readings.push_back(FeedReading {
+                        feed: feed_addr,
+                        raw_price: 0,
+                        normalized_price: 0,
+                        decimals: 0,
+                        timestamp: 0,
+                        age_secs: ledger_ts,
+                        is_fresh: false,
+                        is_valid: false,
+                    });
+                    continue;
+                }
+            };
+
+            let last_opt = match client.try_lastprice(&sep40_asset) {
+                Ok(Ok(opt)) => opt,
+                _ => None,
+            };
+
+            match last_opt {
                 Some(pd) => {
                     // CAP-0088 safe: allow same-second timestamp & small clock skew up to MAX_FUTURE_SKEW_SECS
-                    let not_far_future = pd.timestamp <= ledger_ts.saturating_add(MAX_FUTURE_SKEW_SECS);
+                    let not_far_future =
+                        pd.timestamp <= ledger_ts.saturating_add(MAX_FUTURE_SKEW_SECS);
                     let age_secs = ledger_ts.saturating_sub(pd.timestamp);
                     let normalized_opt = Self::normalize_price(pd.price, decimals);
                     let is_valid = normalized_opt.is_some();
-                    let is_fresh = is_valid && not_far_future && age_secs <= config.max_staleness_secs;
+                    let is_fresh =
+                        is_valid && not_far_future && age_secs <= config.max_staleness_secs;
                     let normalized_price = normalized_opt.unwrap_or(0);
 
                     if is_fresh {
@@ -170,26 +240,51 @@ impl OracleGuardContract {
         }
 
         Self::sort_prices(&mut fresh_prices);
-        let min_price = fresh_prices.get(0).unwrap();
-        let max_price = fresh_prices.get(fresh_count - 1).unwrap();
-        let mid = fresh_count / 2;
-        let median_price = if fresh_count % 2 == 1 {
-            fresh_prices.get(mid).unwrap()
-        } else {
-            let a = fresh_prices.get(mid - 1).unwrap();
-            let b = fresh_prices.get(mid).unwrap();
-            (a + b) / 2
-        };
+        let raw_min = fresh_prices.get(0).unwrap();
+        let raw_max = fresh_prices.get(fresh_count - 1).unwrap();
+        let raw_median = Self::sorted_median(&fresh_prices);
 
-        let spread_i128 = max_price
-            .saturating_sub(min_price)
-            .saturating_mul(10_000)
-            .checked_div(median_price)
-            .unwrap_or(u32::MAX as i128);
-        let spread_bps = if spread_i128 > u32::MAX as i128 {
-            u32::MAX
+        // Outlier-tolerant quorum for 3+ feeds: drop single spoofed outlier if >= min_quorum inliers
+        // agree within max_deviation_bps of the median. For 2 feeds, require strict full spread <= max_deviation_bps.
+        let (median_price, min_price, max_price, spread_bps, effective_count) = if fresh_count >= 3
+        {
+            let mut inliers: Vec<i128> = Vec::new(env);
+            for i in 0..fresh_count {
+                let p = fresh_prices.get(i).unwrap();
+                let dist = if p >= raw_median {
+                    p - raw_median
+                } else {
+                    raw_median - p
+                };
+                if Self::calc_bps(dist, raw_median) <= config.max_deviation_bps {
+                    inliers.push_back(p);
+                }
+            }
+            if inliers.len() >= config.min_quorum {
+                let in_min = inliers.get(0).unwrap();
+                let in_max = inliers.get(inliers.len() - 1).unwrap();
+                let in_med = Self::sorted_median(&inliers);
+                let in_spread = Self::calc_bps(in_max.saturating_sub(in_min), in_med);
+                (in_med, in_min, in_max, in_spread, inliers.len())
+            } else {
+                let full_spread = Self::calc_bps(raw_max.saturating_sub(raw_min), raw_median);
+                return GuardSnapshot {
+                    asset: asset.clone(),
+                    median_price: raw_median,
+                    min_price: raw_min,
+                    max_price: raw_max,
+                    spread_bps: full_spread,
+                    fresh_count,
+                    total_feeds,
+                    healthy: false,
+                    error_code: GuardError::OracleDeviationExceeded as u32,
+                    ledger_timestamp: ledger_ts,
+                    readings,
+                };
+            }
         } else {
-            spread_i128 as u32
+            let full_spread = Self::calc_bps(raw_max.saturating_sub(raw_min), raw_median);
+            (raw_median, raw_min, raw_max, full_spread, fresh_count)
         };
 
         if spread_bps > config.max_deviation_bps {
@@ -199,7 +294,7 @@ impl OracleGuardContract {
                 min_price,
                 max_price,
                 spread_bps,
-                fresh_count,
+                fresh_count: effective_count,
                 total_feeds,
                 healthy: false,
                 error_code: GuardError::OracleDeviationExceeded as u32,
@@ -222,15 +317,7 @@ impl OracleGuardContract {
                     } else {
                         last.price - median_price
                     };
-                    let jump_i128 = diff
-                        .saturating_mul(10_000)
-                        .checked_div(last.price)
-                        .unwrap_or(u32::MAX as i128);
-                    let jump_bps = if jump_i128 > u32::MAX as i128 {
-                        u32::MAX
-                    } else {
-                        jump_i128 as u32
-                    };
+                    let jump_bps = Self::calc_bps(diff, last.price);
                     if jump_bps > config.max_jump_bps {
                         return GuardSnapshot {
                             asset: asset.clone(),
@@ -238,7 +325,7 @@ impl OracleGuardContract {
                             min_price,
                             max_price,
                             spread_bps,
-                            fresh_count,
+                            fresh_count: effective_count,
                             total_feeds,
                             healthy: false,
                             error_code: GuardError::PriceJumpExceeded as u32,
@@ -256,7 +343,7 @@ impl OracleGuardContract {
             min_price,
             max_price,
             spread_bps,
-            fresh_count,
+            fresh_count: effective_count,
             total_feeds,
             healthy: true,
             error_code: 0,
@@ -281,7 +368,13 @@ impl OracleGuardContract {
             return Err(GuardError::AlreadyInitialized);
         }
         admin.require_auth();
-        if feeds.is_empty() || min_quorum == 0 || min_quorum > feeds.len() || max_staleness_secs == 0
+        if feeds.is_empty()
+            || feeds.len() > MAX_FEEDS
+            || Self::has_duplicate_feeds(&feeds)
+            || min_quorum == 0
+            || min_quorum > feeds.len()
+            || max_staleness_secs == 0
+            || max_deviation_bps > MAX_DEVIATION_BPS_LIMIT
         {
             return Err(GuardError::InvalidConfig);
         }
@@ -305,7 +398,12 @@ impl OracleGuardContract {
     pub fn update_feeds(env: Env, feeds: Vec<Address>, min_quorum: u32) -> Result<(), GuardError> {
         let mut cfg = Self::load_config(&env)?;
         cfg.admin.require_auth();
-        if feeds.is_empty() || min_quorum == 0 || min_quorum > feeds.len() {
+        if feeds.is_empty()
+            || feeds.len() > MAX_FEEDS
+            || Self::has_duplicate_feeds(&feeds)
+            || min_quorum == 0
+            || min_quorum > feeds.len()
+        {
             return Err(GuardError::InvalidConfig);
         }
         cfg.feeds = feeds;
@@ -346,12 +444,18 @@ impl OracleGuardContract {
             };
         }
 
+        let last_key = DataKey::LastAccepted(asset.clone());
         env.storage().persistent().set(
-            &DataKey::LastAccepted(asset.clone()),
+            &last_key,
             &LastAccepted {
                 price: snap.median_price,
                 timestamp: snap.ledger_timestamp,
             },
+        );
+        env.storage().persistent().extend_ttl(
+            &last_key,
+            PERSISTENT_BUMP_THRESHOLD,
+            PERSISTENT_BUMP_AMOUNT,
         );
         Self::bump_instance(&env);
 

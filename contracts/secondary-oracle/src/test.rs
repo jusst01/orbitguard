@@ -174,3 +174,41 @@ fn disable_lab_mode_permanently_blocks_overrides() {
     let res = client.try_set_lab_override(&judge, &xlm, &99_000_000, &1_797_494_100);
     assert_eq!(res, Err(Ok(OracleError::LabModeDisabled)));
 }
+
+#[test]
+fn rejects_unsupported_asset_in_set_lab_override_preventing_dos() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _admin, _key) = setup_oracle(&env, true);
+
+    let attacker = Address::generate(&env);
+    let spam_sym = Symbol::new(&env, "SPAM999");
+    let res = client.try_set_lab_override(&attacker, &spam_sym, &10_000_000, &1_797_494_100);
+    assert_eq!(res, Err(Ok(OracleError::UnsupportedAsset)));
+    // Only pre-registered XLM/BTC/ETH remain in instance storage
+    assert_eq!(client.assets().len(), 3);
+}
+
+#[test]
+fn admin_can_rotate_signer_key() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _admin, old_key) = setup_oracle(&env, true);
+
+    let new_key = SigningKey::from_bytes(&[42u8; 32]);
+    let new_pub = BytesN::from_array(&env, new_key.verifying_key().as_bytes());
+    client.rotate_signer(&new_pub);
+
+    let xlm = Symbol::new(&env, "XLM");
+    let ts = 1_797_494_200u64;
+    let payload = client.get_signing_payload(&xlm, &12_000_000, &ts, &1);
+
+    let old_sig = sign_payload(&env, &old_key, &payload);
+    assert!(client
+        .try_submit_signed_price(&xlm, &12_000_000, &ts, &1, &old_sig)
+        .is_err());
+
+    let new_sig = sign_payload(&env, &new_key, &payload);
+    client.submit_signed_price(&xlm, &12_000_000, &ts, &1, &new_sig);
+    assert_eq!(client.nonce(&xlm), 1);
+}

@@ -2,12 +2,16 @@
 
 use sep40::{Asset, PriceData};
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, xdr::ToXdr, Address, Bytes,
-    BytesN, Env, Symbol, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, symbol_short, xdr::ToXdr,
+    Address, Bytes, BytesN, Env, Symbol, Vec,
 };
 
-const INSTANCE_BUMP_THRESHOLD: u32 = 17_280; // ~1 day
+const INSTANCE_BUMP_THRESHOLD: u32 = 259_200; // ~15 days (above Testnet default ~7d)
 const INSTANCE_BUMP_AMOUNT: u32 = 518_400; // ~30 days
+const PERSISTENT_BUMP_THRESHOLD: u32 = 259_200;
+const PERSISTENT_BUMP_AMOUNT: u32 = 518_400;
+const TEMP_BUMP_THRESHOLD: u32 = 17_280; // ~1 day
+const TEMP_BUMP_AMOUNT: u32 = 17_280; // ~1 day
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -84,11 +88,32 @@ impl SecondaryOracleContract {
             .extend_ttl(INSTANCE_BUMP_THRESHOLD, INSTANCE_BUMP_AMOUNT);
     }
 
+    fn bump_persistent(env: &Env, key: &DataKey) {
+        env.storage()
+            .persistent()
+            .extend_ttl(key, PERSISTENT_BUMP_THRESHOLD, PERSISTENT_BUMP_AMOUNT);
+    }
+
+    fn bump_temporary(env: &Env, key: &DataKey) {
+        env.storage()
+            .temporary()
+            .extend_ttl(key, TEMP_BUMP_THRESHOLD, TEMP_BUMP_AMOUNT);
+    }
+
     fn require_initialized(env: &Env) -> Result<(), OracleError> {
         if !env.storage().instance().has(&DataKey::Admin) {
             return Err(OracleError::NotInitialized);
         }
         Ok(())
+    }
+
+    fn is_supported_asset(env: &Env, asset: &Symbol) -> bool {
+        let list: Vec<Asset> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Assets)
+            .unwrap_or_else(|| Vec::new(env));
+        list.contains(Asset::Other(asset.clone()))
     }
 
     fn register_asset(env: &Env, asset: &Symbol) {
@@ -128,10 +153,35 @@ impl SecondaryOracleContract {
             .instance()
             .set(&DataKey::Resolution, &resolution);
         env.storage().instance().set(&DataKey::LabMode, &lab_mode);
-        let empty_assets: Vec<Asset> = Vec::new(&env);
+
+        // Pre-register canonical OrbitGuard assets to bound instance storage safely
+        let mut default_assets: Vec<Asset> = Vec::new(&env);
+        default_assets.push_back(Asset::Other(symbol_short!("XLM")));
+        default_assets.push_back(Asset::Other(symbol_short!("BTC")));
+        default_assets.push_back(Asset::Other(symbol_short!("ETH")));
         env.storage()
             .instance()
-            .set(&DataKey::Assets, &empty_assets);
+            .set(&DataKey::Assets, &default_assets);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
+    pub fn add_asset(env: Env, asset: Symbol) -> Result<(), OracleError> {
+        Self::require_initialized(&env)?;
+        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        Self::register_asset(&env, &asset);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
+    pub fn rotate_signer(env: Env, new_signer_pubkey: BytesN<32>) -> Result<(), OracleError> {
+        Self::require_initialized(&env)?;
+        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::Signer, &new_signer_pubkey);
         Self::bump_instance(&env);
         Ok(())
     }
@@ -162,14 +212,11 @@ impl SecondaryOracleContract {
         signature: BytesN<64>,
     ) -> Result<(), OracleError> {
         Self::require_initialized(&env)?;
-        if price <= 0 {
+        if price <= 0 || timestamp == 0 {
             return Err(OracleError::InvalidPrice);
         }
-        let last_nonce: u64 = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Nonce(asset.clone()))
-            .unwrap_or(0);
+        let nonce_key = DataKey::Nonce(asset.clone());
+        let last_nonce: u64 = env.storage().persistent().get(&nonce_key).unwrap_or(0);
         if nonce <= last_nonce {
             return Err(OracleError::InvalidNonce);
         }
@@ -180,15 +227,19 @@ impl SecondaryOracleContract {
         env.crypto().ed25519_verify(&signer, &message, &signature);
 
         let data = PriceData { price, timestamp };
-        env.storage()
-            .persistent()
-            .set(&DataKey::SignedPrice(asset.clone()), &data);
-        env.storage()
-            .persistent()
-            .set(&DataKey::Nonce(asset.clone()), &nonce);
-        env.storage()
-            .persistent()
-            .set(&DataKey::HistoricalPrice(asset.clone(), timestamp), &data);
+        let signed_key = DataKey::SignedPrice(asset.clone());
+        let hist_key = DataKey::HistoricalPrice(asset.clone(), timestamp);
+
+        env.storage().persistent().set(&signed_key, &data);
+        Self::bump_persistent(&env, &signed_key);
+
+        env.storage().persistent().set(&nonce_key, &nonce);
+        Self::bump_persistent(&env, &nonce_key);
+
+        // Store rolling historical snapshots in temporary storage to prevent unbounded persistent bloat
+        env.storage().temporary().set(&hist_key, &data);
+        Self::bump_temporary(&env, &hist_key);
+
         Self::register_asset(&env, &asset);
         Self::bump_instance(&env);
 
@@ -204,8 +255,8 @@ impl SecondaryOracleContract {
     }
 
     /// Testnet Chaos-Lab helper allowing any authorized caller to inject a temporary spoofed
-    /// or stale feed value when `lab_mode` is enabled so judges can prove the on-chain
-    /// circuit breaker rejects manipulation & staleness. Permanently disabled by `disable_lab_mode`.
+    /// or stale feed value for allowlisted assets when `lab_mode` is enabled so judges can prove
+    /// the on-chain circuit breaker rejects manipulation & staleness. Permanently disabled by `disable_lab_mode`.
     pub fn set_lab_override(
         env: Env,
         caller: Address,
@@ -223,14 +274,16 @@ impl SecondaryOracleContract {
         if !enabled {
             return Err(OracleError::LabModeDisabled);
         }
+        if !Self::is_supported_asset(&env, &asset) {
+            return Err(OracleError::UnsupportedAsset);
+        }
         if price <= 0 {
             return Err(OracleError::InvalidPrice);
         }
         let data = PriceData { price, timestamp };
-        env.storage()
-            .temporary()
-            .set(&DataKey::LabOverride(asset.clone()), &data);
-        Self::register_asset(&env, &asset);
+        let override_key = DataKey::LabOverride(asset.clone());
+        env.storage().temporary().set(&override_key, &data);
+        Self::bump_temporary(&env, &override_key);
         Self::bump_instance(&env);
 
         LabOverrideSet {
@@ -329,7 +382,7 @@ impl SecondaryOracleContract {
             Asset::Stellar(_) => return None,
         };
         env.storage()
-            .persistent()
+            .temporary()
             .get(&DataKey::HistoricalPrice(sym, timestamp))
     }
 }
