@@ -1,0 +1,290 @@
+@import "tailwindcss";
+
+@theme {
+  /* Tier 1 — Primitives (OKLCH, constant hue per ramp) */
+  --color-neutral-50: oklch(0.985 0.004 250);
+  --color-neutral-100: oklch(0.962 0.006 250);
+  --color-neutral-200: oklch(0.916 0.009 250);
+  --color-neutral-300: oklch(0.842 0.013 250);
+  --color-neutral-400: oklch(0.67 0.015 250);
+  --color-neutral-500: oklch(0.495 0.016 250);
+  --color-neutral-600: oklch(0.405 0.018 250);
+  --color-neutral-800: oklch(0.24 0.022 250);
+  --color-neutral-900: oklch(0.175 0.02 250);
+
+  --color-cobalt-50: oklch(0.962 0.018 252);
+  --color-cobalt-100: oklch(0.925 0.035 252);
+  --color-cobalt-200: oklch(0.855 0.058 252);
+  --color-cobalt-600: oklch(0.46 0.132 252);
+  --color-cobalt-700: oklch(0.39 0.115 252);
+  --color-cobalt-900: oklch(0.21 0.048 252);
+  --color-cobalt-950: oklch(0.162 0.04 252);
+
+  --color-emerald-50: oklch(0.962 0.024 156);
+  --color-emerald-200: oklch(0.855 0.068 156);
+  --color-emerald-600: oklch(0.45 0.105 156);
+  --color-emerald-700: oklch(0.355 0.082 156);
+
+  --color-amber-50: oklch(0.962 0.022 78);
+  --color-amber-200: oklch(0.872 0.085 75);
+  --color-amber-600: oklch(0.52 0.14 64);
+  --color-amber-700: oklch(0.395 0.086 62);
+
+  --color-crimson-50: oklch(0.958 0.015 25);
+  --color-crimson-200: oklch(0.858 0.074 25);
+  --color-crimson-600: oklch(0.475 0.182 25);
+  --color-crimson-700: oklch(0.385 0.158 25);
+
+  /* Tier 2 — Semantic tokens (used by components) */
+  --color-bg-page: var(--color-neutral-50);
+  --color-bg-surface: oklch(1 0 0);
+  --color-bg-sunken: var(--color-neutral-100);
+  --color-bg-rail: var(--color-cobalt-900);
+  --color-bg-rail-well: var(--color-cobalt-950);
+
+  --color-text-primary: var(--color-neutral-900);
+  --color-text-secondary: var(--color-neutral-600);
+  --color-text-muted: var(--color-neutral-500);
+  --color-text-inverse: oklch(0.985 0.004 250);
+  --color-text-inverse-muted: oklch(0.79 0.018 250);
+  --color-text-on-accent: oklch(0.99 0 0);
+
+  --color-border-subtle: var(--color-neutral-200);
+  --color-border-default: var(--color-neutral-300);
+  --color-border-strong: var(--color-neutral-400);
+  --color-separator: var(--color-neutral-200);
+
+  --color-accent-subtle: var(--color-cobalt-50);
+  --color-accent-border: var(--color-cobalt-200);
+  --color-accent-solid: var(--color-cobalt-600);
+  --color-accent-solid-hover: var(--color-cobalt-700);
+  --color-accent-text: var(--color-cobalt-700);
+
+  --color-success-subtle: var(--color-emerald-50);
+  --color-success-border: var(--color-emerald-200);
+  --color-success-solid: var(--color-emerald-600);
+  --color-success-text: var(--color-emerald-700);
+
+  --color-warning-subtle: var(--color-amber-50);
+  --color-warning-border: var(--color-amber-200);
+  --color-warning-solid: var(--color-amber-600);
+  --color-warning-text: var(--color-amber-700);
+
+  --color-danger-subtle: var(--color-crimson-50);
+  --color-danger-border: var(--color-crimson-200);
+  --color-danger-solid: var(--color-crimson-600);
+  --color-danger-text: var(--color-crimson-700);
+
+  /* Typography (self-hosted WOFF2 via @fontsource) */
+  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-sans: "Onest", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  /* Motion curves (Emil Kowalski design-engineering tokens) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Layered light-mode elevation shadows (better-ui) */
+  --shadow-border:
+    0px 0px 0px 1px oklch(0 0 0 / 0.065),
+    0px 1px 2px -1px oklch(0 0 0 / 0.06),
+    0px 2px 6px 0px oklch(0 0 0 / 0.035);
+  --shadow-border-hover:
+    0px 0px 0px 1px oklch(0 0 0 / 0.1),
+    0px 2px 4px -1px oklch(0 0 0 / 0.08),
+    0px 6px 14px -2px oklch(0 0 0 / 0.06);
+  --shadow-raised:
+    0px 0px 0px 1px oklch(0 0 0 / 0.08),
+    0px 8px 24px -4px oklch(0.175 0.02 250 / 0.14),
+    0px 2px 6px -1px oklch(0.175 0.02 250 / 0.06);
+}
+
+html {
+  color-scheme: light;
+  background-color: var(--color-bg-page);
+  color: var(--color-text-primary);
+}
+
+body {
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  text-align: start;
+  background-color: var(--color-bg-page);
+  color: var(--color-text-primary);
+  caret-color: var(--color-accent-solid);
+}
+
+::selection {
+  background-color: var(--color-cobalt-100);
+  color: var(--color-neutral-900);
+}
+
+/* Precision scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-bg-sunken);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-default);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-border-strong);
+}
+
+/* Typography utilities */
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+a {
+  text-underline-position: from-font;
+  text-decoration-thickness: from-font;
+}
+
+/* Surface elevation with forced-colors transparent border fallback */
+.surface-card {
+  background-color: var(--color-bg-surface);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-border);
+  transition:
+    box-shadow 160ms var(--ease-out),
+    border-color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface-card-interactive:hover {
+    box-shadow: var(--shadow-border-hover);
+  }
+}
+
+/* Tactile button press feedback (Emil Kowalski) */
+.pressable {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pressable:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--color-accent-solid);
+  outline-offset: 2px;
+}
+
+/* Clip-path tab overlay (synchronized text + fill reveal) */
+.clip-tabs-active-layer {
+  transition: clip-path 240ms var(--ease-in-out);
+}
+
+/* Modal & popover transitions (never from scale(0)) */
+.modal-surface {
+  transform-origin: center;
+  overscroll-behavior: contain;
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.modal-backdrop {
+  transition: opacity 220ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.popover-surface {
+  transform-origin: top right;
+  overscroll-behavior: contain;
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+}
+
+/* Sonner-style interruptible toast */
+.toast-item {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 260ms var(--ease-out),
+    transform 260ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+/* Gauge needle smooth transition */
+.gauge-needle {
+  transition:
+    left 280ms var(--ease-in-out),
+    background-color 180ms ease;
+}
+
+.gauge-bar {
+  transition:
+    width 280ms var(--ease-in-out),
+    background-color 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable,
+  .clip-tabs-active-layer,
+  .modal-surface,
+  .popover-surface,
+  .toast-item,
+  .gauge-needle,
+  .gauge-bar {
+    transition-property: opacity, background-color, border-color, color;
+    transition-duration: 150ms;
+  }
+
+  .pressable:active:not(:disabled) {
+    transform: none;
+  }
+}

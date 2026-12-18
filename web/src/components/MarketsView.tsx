@@ -1,0 +1,797 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Award,
+  CheckCircle2,
+  Clock,
+  Lock,
+  Plus,
+  RotateCcw,
+  Scale,
+  ShieldAlert,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
+import type { SupportedAsset } from "@/lib/contracts";
+import {
+  calcEstimatedPayout,
+  formatDuration,
+  formatPrice8,
+  formatUtcTimestamp,
+  formatXlm,
+  parseXlmToStroops,
+  truncateAddress,
+} from "@/lib/format";
+import type {
+  GuardSnapshot,
+  MarketRecord,
+  UserPosition,
+} from "@/lib/soroban";
+
+type FilterState = "all" | "open" | "locked" | "settled";
+
+interface MarketsViewProps {
+  markets: MarketRecord[];
+  selectedMarketId: number | null;
+  onSelectMarket: (market: MarketRecord) => void;
+  snapshotsByAsset: Partial<Record<SupportedAsset, GuardSnapshot>>;
+  position: UserPosition | null;
+  walletConnected: boolean;
+  busyAction: string | null;
+  nowSecs: number;
+  onOpenCreateModal: () => void;
+  onPlaceBet: (
+    marketId: number,
+    side: "Yes" | "No",
+    amountStroops: bigint
+  ) => Promise<void>;
+  onSettle: (marketId: number) => Promise<void>;
+  onEmergencyRefund: (marketId: number) => Promise<void>;
+  onClaim: (marketId: number) => Promise<void>;
+  onConnectJudgeWallet: () => Promise<void>;
+  onOpenChaosLabForAsset: (asset: SupportedAsset) => void;
+}
+
+const QUICK_STAKES = ["5", "10", "25", "50"];
+
+function derivePhase(
+  m: MarketRecord,
+  nowSecs: number
+): "open" | "locked" | "expired" | "emergency" | "settled-yes" | "settled-no" | "refunded" {
+  if (m.status === "SettledYes") return "settled-yes";
+  if (m.status === "SettledNo") return "settled-no";
+  if (m.status === "Refunded") return "refunded";
+  if (nowSecs >= m.expiryTime + m.gracePeriod) return "emergency";
+  if (nowSecs >= m.expiryTime) return "expired";
+  if (nowSecs >= m.lockTime) return "locked";
+  return "open";
+}
+
+function PhaseBadge({
+  phase,
+}: {
+  phase: ReturnType<typeof derivePhase>;
+}) {
+  if (phase === "open") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-subtle px-2.5 py-0.5 text-xs font-semibold text-success-text whitespace-nowrap">
+        <span className="h-1.5 w-1.5 rounded-full bg-success-solid" />
+        Open
+      </span>
+    );
+  }
+  if (phase === "locked") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning-subtle px-2.5 py-0.5 text-xs font-semibold text-warning-text whitespace-nowrap">
+        <Lock size={11} strokeWidth={2} absoluteStrokeWidth />
+        Locked
+      </span>
+    );
+  }
+  if (phase === "expired" || phase === "emergency") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-accent-border bg-accent-subtle px-2.5 py-0.5 text-xs font-semibold text-accent-text whitespace-nowrap">
+        <Scale size={11} strokeWidth={2} absoluteStrokeWidth />
+        {phase === "emergency" ? "Refund / Settle Ready" : "Ready to Settle"}
+      </span>
+    );
+  }
+  if (phase === "settled-yes") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-subtle px-2.5 py-0.5 text-xs font-semibold text-success-text whitespace-nowrap">
+        <CheckCircle2 size={11} strokeWidth={2} absoluteStrokeWidth />
+        Settled YES
+      </span>
+    );
+  }
+  if (phase === "settled-no") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-danger-border bg-danger-subtle px-2.5 py-0.5 text-xs font-semibold text-danger-text whitespace-nowrap">
+        <CheckCircle2 size={11} strokeWidth={2} absoluteStrokeWidth />
+        Settled NO
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-border-default bg-bg-sunken px-2.5 py-0.5 text-xs font-semibold text-text-secondary whitespace-nowrap">
+      <RotateCcw size={11} strokeWidth={2} absoluteStrokeWidth />
+      Refunded
+    </span>
+  );
+}
+
+export function MarketsView({
+  markets,
+  selectedMarketId,
+  onSelectMarket,
+  snapshotsByAsset,
+  position,
+  walletConnected,
+  busyAction,
+  nowSecs,
+  onOpenCreateModal,
+  onPlaceBet,
+  onSettle,
+  onEmergencyRefund,
+  onClaim,
+  onConnectJudgeWallet,
+  onOpenChaosLabForAsset,
+}: MarketsViewProps) {
+  const [filter, setFilter] = useState<FilterState>("all");
+  const [side, setSide] = useState<"Yes" | "No">("Yes");
+  const [stakeInput, setStakeInput] = useState("10");
+
+  const filteredMarkets = useMemo(() => {
+    return markets.filter((m) => {
+      const phase = derivePhase(m, nowSecs);
+      if (filter === "all") return true;
+      if (filter === "open") return phase === "open";
+      if (filter === "locked")
+        return phase === "locked" || phase === "expired" || phase === "emergency";
+      return (
+        phase === "settled-yes" ||
+        phase === "settled-no" ||
+        phase === "refunded"
+      );
+    });
+  }, [markets, filter, nowSecs]);
+
+  const selectedMarket =
+    markets.find((m) => m.id === selectedMarketId) ?? filteredMarkets[0] ?? null;
+
+  const selectedAsset = (selectedMarket?.asset ?? "XLM") as SupportedAsset;
+  const assetSnap = snapshotsByAsset[selectedAsset] ?? null;
+  const spotPrice =
+    assetSnap && assetSnap.medianPrice > 0n
+      ? assetSnap.medianPrice
+      : assetSnap?.readings[0]?.normalizedPrice ?? 0n;
+
+  const selectedPhase = selectedMarket
+    ? derivePhase(selectedMarket, nowSecs)
+    : null;
+
+  const stakeStroops = parseXlmToStroops(stakeInput);
+  const est = selectedMarket
+    ? calcEstimatedPayout(
+        stakeStroops,
+        side,
+        selectedMarket.yesPool,
+        selectedMarket.noPool
+      )
+    : { payoutStroops: 0n, multiplier: 1 };
+
+  const claimableStroops = useMemo(() => {
+    if (!selectedMarket || !position || position.claimed) return 0n;
+    const total = selectedMarket.yesPool + selectedMarket.noPool;
+    if (selectedMarket.status === "Refunded") {
+      return position.yesStake + position.noStake;
+    }
+    if (
+      selectedMarket.status === "SettledYes" &&
+      position.yesStake > 0n &&
+      selectedMarket.yesPool > 0n
+    ) {
+      return (position.yesStake * total) / selectedMarket.yesPool;
+    }
+    if (
+      selectedMarket.status === "SettledNo" &&
+      position.noStake > 0n &&
+      selectedMarket.noPool > 0n
+    ) {
+      return (position.noStake * total) / selectedMarket.noPool;
+    }
+    return 0n;
+  }, [selectedMarket, position]);
+
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+      {/* Left 7 cols: Live On-Chain Markets Ledger */}
+      <section className="space-y-4 lg:col-span-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold leading-[1.15] tracking-[-0.02em] text-text-primary">
+              Binary options markets
+            </h1>
+            <p className="mt-1 text-sm text-text-secondary">
+              Zero-LP-risk pari-mutuel pools in real Testnet XLM with pre-bet
+              &amp; settlement oracle circuit breakers.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenCreateModal}
+            className="pressable inline-flex items-center gap-1.5 rounded-xl bg-accent-solid ps-3.5 pe-4 py-2 text-xs font-semibold text-text-on-accent hover:bg-accent-solid-hover"
+          >
+            <Plus size={15} strokeWidth={2} absoluteStrokeWidth />
+            <span>Create Market</span>
+          </button>
+        </div>
+
+        {/* Status filters */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: `All (${markets.length})` },
+                { id: "open", label: "Open" },
+                { id: "locked", label: "Locked / Ready" },
+                { id: "settled", label: "Settled" },
+              ] as const
+            ).map((item) => {
+              const active = filter === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFilter(item.id)}
+                  className={`pressable rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                    active
+                      ? "border-accent-solid bg-accent-subtle text-accent-text"
+                      : "border-border-subtle bg-bg-surface text-text-secondary hover:border-border-default hover:text-text-primary"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+          <span className="font-mono text-xs text-text-muted tabular">
+            0% protocol fee · XLM SAC
+          </span>
+        </div>
+
+        {/* Market rows */}
+        {filteredMarkets.length === 0 ? (
+          <div className="surface-card rounded-2xl p-8 text-center">
+            <p className="text-sm font-medium text-text-primary">
+              No markets match this filter.
+            </p>
+            <p className="mt-1 text-xs text-text-secondary">
+              Switch back to All or deploy a fresh 3-minute Testnet market.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredMarkets.map((market) => {
+              const phase = derivePhase(market, nowSecs);
+              const total = market.yesPool + market.noPool;
+              const yesPct =
+                total > 0n
+                  ? Math.round((Number(market.yesPool) / Number(total)) * 100)
+                  : 50;
+              const noPct = 100 - yesPct;
+              const yesMult =
+                market.yesPool > 0n
+                  ? (Number(total) / Number(market.yesPool)).toFixed(2)
+                  : "—";
+              const noMult =
+                market.noPool > 0n
+                  ? (Number(total) / Number(market.noPool)).toFixed(2)
+                  : "—";
+              const isSelected = selectedMarket?.id === market.id;
+
+              const timeLabel =
+                phase === "open"
+                  ? `Locks in ${formatDuration(market.lockTime - nowSecs)}`
+                  : phase === "locked"
+                    ? `Settles in ${formatDuration(market.expiryTime - nowSecs)}`
+                    : phase === "expired"
+                      ? "Awaiting settlement"
+                      : phase === "emergency"
+                        ? "Grace elapsed · Refund ready"
+                        : `Settled at ${formatPrice8(market.settlementPrice, market.asset)}`;
+
+              return (
+                <button
+                  key={market.id}
+                  type="button"
+                  onClick={() => onSelectMarket(market)}
+                  className={`surface-card surface-card-interactive pressable block w-full rounded-2xl p-4 text-left ${
+                    isSelected
+                      ? "ring-2 ring-accent-solid"
+                      : ""
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-bg-sunken font-mono text-xs font-semibold text-text-primary tabular">
+                        #{market.id}
+                      </span>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-text-primary">
+                          <span className="font-mono">{market.asset}/USD</span>
+                          <span className="inline-flex items-center gap-1 text-text-secondary">
+                            {market.isAbove ? (
+                              <TrendingUp
+                                size={14}
+                                strokeWidth={2}
+                                absoluteStrokeWidth
+                                className="text-success-solid"
+                              />
+                            ) : (
+                              <TrendingDown
+                                size={14}
+                                strokeWidth={2}
+                                absoluteStrokeWidth
+                                className="text-danger-solid"
+                              />
+                            )}
+                            <span>{market.isAbove ? "≥" : "<"}</span>
+                          </span>
+                          <span className="font-mono tabular">
+                            {formatPrice8(market.strikePrice, market.asset)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-2 font-mono text-xs text-text-muted tabular">
+                          <Clock
+                            size={12}
+                            strokeWidth={1.75}
+                            absoluteStrokeWidth
+                          />
+                          <span>{timeLabel}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-text-primary tabular">
+                        {formatXlm(total, 1)} XLM
+                      </span>
+                      <PhaseBadge phase={phase} />
+                    </div>
+                  </div>
+
+                  {/* Pari-mutuel pool bar */}
+                  <div className="mt-3.5">
+                    <div className="flex items-baseline justify-between gap-2 font-mono text-[11px] tabular sm:text-xs">
+                      <span className="font-medium text-success-text">
+                        YES {yesPct}% · {formatXlm(market.yesPool, 1)} XLM (
+                        {yesMult}×)
+                      </span>
+                      <span className="text-right font-medium text-danger-text">
+                        NO {noPct}% · {formatXlm(market.noPool, 1)} XLM (
+                        {noMult}×)
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-bg-sunken">
+                      <div
+                        className="bg-success-solid transition-[width] duration-300"
+                        style={{ width: `${yesPct}%` }}
+                      />
+                      <div
+                        className="bg-danger-solid transition-[width] duration-300"
+                        style={{ width: `${noPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Right 5 cols: Sticky Operational Trade & Lifecycle Ticket */}
+      <aside className="lg:sticky lg:top-20 lg:col-span-5">
+        {selectedMarket ? (
+          <div className="surface-card rounded-2xl p-5">
+            {/* Ticket Header */}
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-semibold text-text-muted tabular">
+                    MARKET #{selectedMarket.id}
+                  </span>
+                  {selectedPhase ? <PhaseBadge phase={selectedPhase} /> : null}
+                </div>
+                <h2 className="mt-1.5 text-lg font-semibold leading-[1.25] tracking-[-0.01em] text-text-primary">
+                  Will {selectedMarket.asset}/USD settle{" "}
+                  {selectedMarket.isAbove ? "at or above" : "below"}{" "}
+                  <span className="font-mono tabular">
+                    {formatPrice8(
+                      selectedMarket.strikePrice,
+                      selectedMarket.asset
+                    )}
+                  </span>
+                  ?
+                </h2>
+              </div>
+            </div>
+
+            {/* Spot vs Strike telemetry strip */}
+            <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-border-subtle bg-bg-sunken p-3">
+              <div>
+                <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-text-muted">
+                  Strike price
+                </div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-text-primary tabular">
+                  {formatPrice8(
+                    selectedMarket.strikePrice,
+                    selectedMarket.asset
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-text-muted">
+                  Live {selectedMarket.asset} spot
+                </div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-text-primary tabular">
+                  {spotPrice > 0n
+                    ? formatPrice8(spotPrice, selectedMarket.asset)
+                    : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-text-muted">
+                  Betting locks
+                </div>
+                <div className="mt-0.5 font-mono text-xs text-text-secondary tabular">
+                  {formatUtcTimestamp(selectedMarket.lockTime)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-text-muted">
+                  Expiry / Settlement
+                </div>
+                <div className="mt-0.5 font-mono text-xs text-text-secondary tabular">
+                  {formatUtcTimestamp(selectedMarket.expiryTime)}
+                </div>
+              </div>
+            </div>
+
+            {/* Oracle Circuit Warning if unhealthy */}
+            {assetSnap && !assetSnap.healthy && selectedPhase === "open" ? (
+              <div className="mt-4 rounded-xl border border-danger-border bg-danger-subtle p-3">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert
+                    size={16}
+                    strokeWidth={2}
+                    absoluteStrokeWidth
+                    className="mt-0.5 shrink-0 text-danger-solid"
+                  />
+                  <div className="text-xs leading-[1.45] text-danger-text">
+                    <p className="font-semibold">
+                      Oracle Guard is currently tripped (Error #
+                      {assetSnap.errorCode === 4
+                        ? "14 Stale/Quorum"
+                        : assetSnap.errorCode === 5
+                          ? "15 Spread >200 bps"
+                          : "16 Jump"}
+                      ).
+                    </p>
+                    <p className="mt-0.5">
+                      Submitting a bet now will trigger a real on-chain Soroban
+                      revert — or sync the feed in Chaos Lab first.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenChaosLabForAsset(selectedAsset)}
+                      className="mt-1.5 inline-flex items-center gap-1 font-semibold underline underline-offset-2"
+                    >
+                      <span>Open {selectedAsset} Chaos Lab</span>
+                      <ArrowRight
+                        size={12}
+                        strokeWidth={2}
+                        absoluteStrokeWidth
+                      />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Action Area by Phase */}
+            {selectedPhase === "open" ? (
+              <div className="mt-4 space-y-4">
+                {/* Clip-path YES / NO selector */}
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-[0.05em] text-text-secondary">
+                    Choose outcome side
+                  </label>
+                  <div className="relative mt-2 grid grid-cols-2 rounded-xl border border-border-subtle bg-bg-sunken p-1">
+                    <button
+                      type="button"
+                      onClick={() => setSide("Yes")}
+                      className="pressable relative z-10 rounded-lg py-2 text-sm font-semibold text-text-secondary hover:text-text-primary"
+                    >
+                      YES ({selectedMarket.isAbove ? "≥" : "<"} Strike)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSide("No")}
+                      className="pressable relative z-10 rounded-lg py-2 text-sm font-semibold text-text-secondary hover:text-text-primary"
+                    >
+                      NO ({selectedMarket.isAbove ? "<" : "≥"} Strike)
+                    </button>
+
+                    <div
+                      aria-hidden="true"
+                      className={`clip-tabs-active-layer pointer-events-none absolute inset-1 z-20 grid grid-cols-2 rounded-lg text-text-on-accent ${
+                        side === "Yes" ? "bg-success-solid" : "bg-danger-solid"
+                      }`}
+                      style={{
+                        clipPath:
+                          side === "Yes"
+                            ? "inset(0 50% 0 0 round 8px)"
+                            : "inset(0 0 0 50% round 8px)",
+                      }}
+                    >
+                      <div className="flex items-center justify-center py-2 text-sm font-semibold">
+                        YES ({selectedMarket.isAbove ? "≥" : "<"} Strike)
+                      </div>
+                      <div className="flex items-center justify-center py-2 text-sm font-semibold">
+                        NO ({selectedMarket.isAbove ? "<" : "≥"} Strike)
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Stake Input */}
+                <div>
+                  <div className="flex items-baseline justify-between">
+                    <label
+                      htmlFor="bet-stake-input"
+                      className="text-xs font-semibold uppercase tracking-[0.05em] text-text-secondary"
+                    >
+                      Stake amount (Testnet XLM)
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {QUICK_STAKES.map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setStakeInput(amt)}
+                          className={`pressable rounded-md border px-2 py-0.5 font-mono text-xs tabular ${
+                            stakeInput === amt
+                              ? "border-accent-solid bg-accent-subtle text-accent-text"
+                              : "border-border-subtle bg-bg-sunken text-text-secondary hover:text-text-primary"
+                          }`}
+                        >
+                          {amt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="relative mt-2">
+                    <input
+                      id="bet-stake-input"
+                      type="text"
+                      inputMode="decimal"
+                      value={stakeInput}
+                      onChange={(e) => setStakeInput(e.target.value)}
+                      className="w-full rounded-xl border border-border-default bg-bg-surface py-2.5 pr-14 pl-3.5 font-mono text-base font-semibold text-text-primary tabular sm:text-sm"
+                    />
+                    <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 font-mono text-xs font-semibold text-text-muted">
+                      XLM
+                    </span>
+                  </div>
+                </div>
+
+                {/* Estimated Payout Readout */}
+                <div className="rounded-xl border border-border-subtle bg-bg-sunken px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-text-secondary">
+                      Projected pari-mutuel payout
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-text-primary tabular">
+                      {formatXlm(est.payoutStroops, 2)} XLM (
+                      {est.multiplier.toFixed(2)}×)
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-text-muted">
+                    <span>One-sided pool protection</span>
+                    <span>100% auto-refund if opposing side = 0</span>
+                  </div>
+                </div>
+
+                {walletConnected ? (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null || stakeStroops <= 0n}
+                    onClick={() =>
+                      onPlaceBet(selectedMarket.id, side, stakeStroops)
+                    }
+                    className={`pressable inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-text-on-accent disabled:opacity-50 ${
+                      side === "Yes"
+                        ? "bg-success-solid hover:opacity-95"
+                        : "bg-danger-solid hover:opacity-95"
+                    }`}
+                  >
+                    <span>
+                      {busyAction === "bet"
+                        ? "Submitting to Protocol 30…"
+                        : assetSnap && !assetSnap.healthy
+                          ? `Test-Submit ${stakeInput || "0"} XLM (Expect Guard Revert)`
+                          : `Place ${stakeInput || "0"} XLM on ${side.toUpperCase()}`}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={onConnectJudgeWallet}
+                    className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
+                  >
+                    <span>Connect 1-Click Testnet Judge Wallet to Bet</span>
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            {/* Locked state */}
+            {selectedPhase === "locked" ? (
+              <div className="mt-4 rounded-xl border border-warning-border bg-warning-subtle p-4 text-xs leading-[1.5] text-warning-text">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Lock size={15} strokeWidth={2} absoluteStrokeWidth />
+                  <span>Betting window locked (CAP-0088 anti-front-run)</span>
+                </div>
+                <p className="mt-1">
+                  Permissionless settlement unlocks in{" "}
+                  <strong className="font-mono tabular">
+                    {formatDuration(selectedMarket.expiryTime - nowSecs)}
+                  </strong>
+                  .
+                </p>
+              </div>
+            ) : null}
+
+            {/* Expired / Emergency Settlement & Refund controls */}
+            {selectedPhase === "expired" || selectedPhase === "emergency" ? (
+              <div className="mt-4 space-y-2.5">
+                <button
+                  type="button"
+                  disabled={!walletConnected || busyAction !== null}
+                  onClick={() => onSettle(selectedMarket.id)}
+                  className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
+                >
+                  <Scale size={16} strokeWidth={2} absoluteStrokeWidth />
+                  <span>
+                    {busyAction === "settle"
+                      ? "Settling via Oracle Guard…"
+                      : "Settle Market via Oracle Guard"}
+                  </span>
+                </button>
+
+                {selectedPhase === "emergency" ? (
+                  <button
+                    type="button"
+                    disabled={!walletConnected || busyAction !== null}
+                    onClick={() => onEmergencyRefund(selectedMarket.id)}
+                    className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl border border-warning-border bg-warning-subtle px-4 py-2.5 text-xs font-semibold text-warning-text hover:opacity-95 disabled:opacity-50"
+                  >
+                    <AlertTriangle
+                      size={15}
+                      strokeWidth={2}
+                      absoluteStrokeWidth
+                    />
+                    <span>
+                      {busyAction === "refund"
+                        ? "Triggering Emergency Refund…"
+                        : "Trigger Permissionless Emergency Refund"}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Finalized outcome summary */}
+            {selectedPhase === "settled-yes" ||
+            selectedPhase === "settled-no" ||
+            selectedPhase === "refunded" ? (
+              <div className="mt-4 rounded-xl border border-border-subtle bg-bg-sunken p-4">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-text-primary">
+                    Finalized outcome
+                  </span>
+                  <span className="font-mono text-text-secondary tabular">
+                    {selectedMarket.settlementPrice > 0n
+                      ? `Guarded price ${formatPrice8(selectedMarket.settlementPrice, selectedMarket.asset)}`
+                      : "100% Principal Refund"}
+                  </span>
+                </div>
+                <div className="mt-1.5 font-mono text-xs text-text-muted tabular">
+                  Settled: {formatUtcTimestamp(selectedMarket.settledAt)} ·
+                  Total Pool:{" "}
+                  {formatXlm(
+                    selectedMarket.yesPool + selectedMarket.noPool,
+                    2
+                  )}{" "}
+                  XLM
+                </div>
+              </div>
+            ) : null}
+
+            {/* Connected Wallet Position & Claim */}
+            <div className="mt-4 border-t border-separator pt-4">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold uppercase tracking-[0.05em] text-text-secondary">
+                  Your on-chain position
+                </span>
+                <span className="font-mono text-text-muted">
+                  Creator {truncateAddress(selectedMarket.creator, 4, 4)}
+                </span>
+              </div>
+
+              {walletConnected && position ? (
+                <div className="mt-2.5 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2 font-mono text-xs tabular">
+                    <div className="rounded-lg border border-border-subtle bg-bg-sunken px-3 py-2">
+                      <div className="text-[11px] text-text-muted">
+                        YES stake
+                      </div>
+                      <div className="mt-0.5 font-semibold text-success-text">
+                        {formatXlm(position.yesStake, 2)} XLM
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border-subtle bg-bg-sunken px-3 py-2">
+                      <div className="text-[11px] text-text-muted">
+                        NO stake
+                      </div>
+                      <div className="mt-0.5 font-semibold text-danger-text">
+                        {formatXlm(position.noStake, 2)} XLM
+                      </div>
+                    </div>
+                  </div>
+
+                  {claimableStroops > 0n ? (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => onClaim(selectedMarket.id)}
+                      className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-success-solid px-4 py-2.5 text-sm font-semibold text-text-on-accent hover:opacity-95 disabled:opacity-50"
+                    >
+                      <Award size={16} strokeWidth={2} absoluteStrokeWidth />
+                      <span>
+                        {busyAction === "claim"
+                          ? "Claiming XLM…"
+                          : `Claim ${formatXlm(claimableStroops, 2)} XLM Payout`}
+                      </span>
+                    </button>
+                  ) : position.claimed ? (
+                    <p className="text-xs font-medium text-success-text">
+                      Payout already claimed for this market.
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-text-muted">
+                  Connect a wallet to view your YES/NO stakes and claim XLM
+                  payouts.
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="surface-card rounded-2xl p-6 text-sm text-text-secondary">
+            Loading live markets from Stellar Protocol 30 Testnet…
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}

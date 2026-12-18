@@ -1,0 +1,502 @@
+import {
+  Account,
+  Address,
+  Contract,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
+import {
+  CONTRACTS,
+  STELLAR_CONFIG,
+  type SupportedAsset,
+  decodeContractError,
+} from "./contracts";
+
+const READ_SOURCE =
+  "GACXIGOWFV33KTOC2JKISTNFL4MYH2RHIWORFK3O2YM6NRJAF4AZVU5M";
+
+let cachedServer: rpc.Server | null = null;
+
+export function getRpcServer(): rpc.Server {
+  if (!cachedServer) {
+    cachedServer = new rpc.Server(STELLAR_CONFIG.rpcUrl);
+  }
+  return cachedServer;
+}
+
+export interface FeedReading {
+  feed: string;
+  label: string;
+  rawPrice: bigint;
+  normalizedPrice: bigint;
+  decimals: number;
+  timestamp: number;
+  ageSecs: number;
+  isFresh: boolean;
+  isValid: boolean;
+}
+
+export interface GuardSnapshot {
+  asset: SupportedAsset;
+  medianPrice: bigint;
+  minPrice: bigint;
+  maxPrice: bigint;
+  spreadBps: number;
+  freshCount: number;
+  totalFeeds: number;
+  healthy: boolean;
+  errorCode: number;
+  ledgerTimestamp: number;
+  readings: FeedReading[];
+}
+
+export type MarketStatusName =
+  | "Open"
+  | "SettledYes"
+  | "SettledNo"
+  | "Refunded";
+
+export interface MarketRecord {
+  id: number;
+  creator: string;
+  asset: string;
+  strikePrice: bigint;
+  isAbove: boolean;
+  lockTime: number;
+  expiryTime: number;
+  gracePeriod: number;
+  yesPool: bigint;
+  noPool: bigint;
+  status: MarketStatusName;
+  settlementPrice: bigint;
+  settledAt: number;
+}
+
+export interface UserPosition {
+  yesStake: bigint;
+  noStake: bigint;
+  claimed: boolean;
+}
+
+export interface SecondaryOracleMeta {
+  isLabOverridden: boolean;
+  nonce: number;
+}
+
+export interface WalletSigner {
+  publicKey: string;
+  signTransaction: (xdrStr: string) => Promise<string>;
+}
+
+export interface TxResult {
+  hash: string;
+  returnValue?: unknown;
+}
+
+function toBigInt(val: unknown): bigint {
+  if (typeof val === "bigint") return val;
+  if (typeof val === "number") return BigInt(Math.trunc(val));
+  if (typeof val === "string" && val.length > 0) return BigInt(val);
+  return 0n;
+}
+
+function toNumber(val: unknown): number {
+  if (typeof val === "number") return val;
+  if (typeof val === "bigint") return Number(val);
+  if (typeof val === "string" && val.length > 0) return Number(val);
+  return 0;
+}
+
+function normalizeStatus(raw: unknown): MarketStatusName {
+  const s = Array.isArray(raw) ? String(raw[0] ?? "Open") : String(raw ?? "Open");
+  if (s === "SettledYes" || s === "SettledNo" || s === "Refunded") return s;
+  return "Open";
+}
+
+function labelForFeed(addr: string): string {
+  if (addr === CONTRACTS.reflectorOracle) {
+    return "Reflector External (SEP-40)";
+  }
+  if (addr === CONTRACTS.secondaryOracle) {
+    return "OrbitGuard Secondary (Ed25519)";
+  }
+  return "SEP-40 Oracle Feed";
+}
+
+async function simulateRead(
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[]
+): Promise<unknown> {
+  const server = getRpcServer();
+  const source = new Account(READ_SOURCE, "0");
+  const contract = new Contract(contractId);
+  const tx = new TransactionBuilder(source, {
+    fee: "100",
+    networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(sim.error);
+  }
+  if (!sim.result?.retval) {
+    return null;
+  }
+  return scValToNative(sim.result.retval);
+}
+
+export async function getLatestLedgerInfo(): Promise<{
+  sequence: number;
+  protocolVersion: number;
+}> {
+  const server = getRpcServer();
+  const ledger = await server.getLatestLedger();
+  return {
+    sequence: toNumber(ledger.sequence),
+    protocolVersion: toNumber(ledger.protocolVersion),
+  };
+}
+
+export async function inspectFeeds(
+  asset: SupportedAsset
+): Promise<GuardSnapshot> {
+  const raw = (await simulateRead(CONTRACTS.oracleGuard, "inspect_feeds", [
+    nativeToScVal(asset, { type: "symbol" }),
+  ])) as Record<string, unknown>;
+
+  const rawReadings = Array.isArray(raw?.readings)
+    ? (raw.readings as Record<string, unknown>[])
+    : [];
+
+  const readings: FeedReading[] = rawReadings.map((r) => {
+    const feed = String(r.feed ?? "");
+    return {
+      feed,
+      label: labelForFeed(feed),
+      rawPrice: toBigInt(r.raw_price),
+      normalizedPrice: toBigInt(r.normalized_price),
+      decimals: toNumber(r.decimals),
+      timestamp: toNumber(r.timestamp),
+      ageSecs: toNumber(r.age_secs),
+      isFresh: Boolean(r.is_fresh),
+      isValid: Boolean(r.is_valid),
+    };
+  });
+
+  return {
+    asset,
+    medianPrice: toBigInt(raw?.median_price),
+    minPrice: toBigInt(raw?.min_price),
+    maxPrice: toBigInt(raw?.max_price),
+    spreadBps: toNumber(raw?.spread_bps),
+    freshCount: toNumber(raw?.fresh_count),
+    totalFeeds: toNumber(raw?.total_feeds),
+    healthy: Boolean(raw?.healthy),
+    errorCode: toNumber(raw?.error_code),
+    ledgerTimestamp: toNumber(raw?.ledger_timestamp),
+    readings,
+  };
+}
+
+export async function getSecondaryOracleMeta(
+  asset: SupportedAsset
+): Promise<SecondaryOracleMeta> {
+  const [overridden, nonce] = await Promise.all([
+    simulateRead(CONTRACTS.secondaryOracle, "is_lab_overridden", [
+      nativeToScVal(asset, { type: "symbol" }),
+    ]),
+    simulateRead(CONTRACTS.secondaryOracle, "nonce", [
+      nativeToScVal(asset, { type: "symbol" }),
+    ]),
+  ]);
+
+  return {
+    isLabOverridden: Boolean(overridden),
+    nonce: toNumber(nonce),
+  };
+}
+
+export async function listRecentMarkets(limit = 20): Promise<MarketRecord[]> {
+  const raw = (await simulateRead(
+    CONTRACTS.predictionMarket,
+    "list_recent_markets",
+    [nativeToScVal(limit, { type: "u32" })]
+  )) as Record<string, unknown>[];
+
+  if (!Array.isArray(raw)) return [];
+
+  return raw.map((m) => ({
+    id: toNumber(m.id),
+    creator: String(m.creator ?? ""),
+    asset: String(m.asset ?? "XLM"),
+    strikePrice: toBigInt(m.strike_price),
+    isAbove: Boolean(m.is_above),
+    lockTime: toNumber(m.lock_time),
+    expiryTime: toNumber(m.expiry_time),
+    gracePeriod: toNumber(m.grace_period),
+    yesPool: toBigInt(m.yes_pool),
+    noPool: toBigInt(m.no_pool),
+    status: normalizeStatus(m.status),
+    settlementPrice: toBigInt(m.settlement_price),
+    settledAt: toNumber(m.settled_at),
+  }));
+}
+
+export async function getUserPosition(
+  marketId: number,
+  bettor: string
+): Promise<UserPosition> {
+  const raw = (await simulateRead(CONTRACTS.predictionMarket, "get_position", [
+    nativeToScVal(BigInt(marketId), { type: "u64" }),
+    new Address(bettor).toScVal(),
+  ])) as Record<string, unknown>;
+
+  return {
+    yesStake: toBigInt(raw?.yes_stake),
+    noStake: toBigInt(raw?.no_stake),
+    claimed: Boolean(raw?.claimed),
+  };
+}
+
+export async function getXlmBalanceStroops(address: string): Promise<bigint> {
+  const res = await fetch(
+    `${STELLAR_CONFIG.horizonUrl}/accounts/${encodeURIComponent(address)}`,
+    { cache: "no-store" }
+  );
+  if (res.status === 404) return 0n;
+  if (!res.ok) {
+    throw new Error(`Horizon balance lookup failed (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    balances?: Array<{ asset_type: string; balance: string }>;
+  };
+  const native = data.balances?.find((b) => b.asset_type === "native");
+  if (!native) return 0n;
+  const [whole, frac = ""] = native.balance.split(".");
+  return BigInt(whole) * 10_000_000n + BigInt((frac + "0000000").slice(0, 7));
+}
+
+export async function fundWithFriendbot(address: string): Promise<void> {
+  const res = await fetch(
+    `${STELLAR_CONFIG.friendbotUrl}/?addr=${encodeURIComponent(address)}`
+  );
+  if (!res.ok) {
+    const body = await res.text();
+    if (body.includes("createAccountAlreadyExist")) {
+      return;
+    }
+    throw new Error(`Friendbot funding failed (${res.status}): ${body}`);
+  }
+}
+
+export async function simulateGuardedPrice(asset: SupportedAsset): Promise<
+  | {
+      ok: true;
+      price: bigint;
+      spreadBps: number;
+      freshCount: number;
+      timestamp: number;
+    }
+  | {
+      ok: false;
+      code?: number;
+      name?: string;
+      friendly: string;
+      raw: string;
+    }
+> {
+  try {
+    const raw = (await simulateRead(
+      CONTRACTS.oracleGuard,
+      "get_guarded_price",
+      [nativeToScVal(asset, { type: "symbol" })]
+    )) as Record<string, unknown>;
+
+    return {
+      ok: true,
+      price: toBigInt(raw?.price),
+      spreadBps: toNumber(raw?.spread_bps),
+      freshCount: toNumber(raw?.fresh_count),
+      timestamp: toNumber(raw?.timestamp),
+    };
+  } catch (err) {
+    const decoded = decodeContractError(err, "guard");
+    return {
+      ok: false,
+      code: decoded.code,
+      name: decoded.name,
+      friendly: decoded.friendly,
+      raw: decoded.raw,
+    };
+  }
+}
+
+async function submitContractCall(
+  wallet: WalletSigner,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[]
+): Promise<TxResult> {
+  const server = getRpcServer();
+  const account = await server.getAccount(wallet.publicKey);
+  const contract = new Contract(contractId);
+
+  const built = new TransactionBuilder(account, {
+    fee: "100000",
+    networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(60)
+    .build();
+
+  const sim = await server.simulateTransaction(built);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(sim.error);
+  }
+
+  const prepared = rpc.assembleTransaction(built, sim).build();
+  const signedXdr = await wallet.signTransaction(prepared.toXDR());
+  const signedTx = TransactionBuilder.fromXDR(
+    signedXdr,
+    STELLAR_CONFIG.networkPassphrase
+  );
+
+  const sendRes = await server.sendTransaction(signedTx);
+  if (sendRes.status === "ERROR") {
+    throw new Error(
+      `Transaction rejected by RPC: ${JSON.stringify(sendRes.errorResult ?? sendRes)}`
+    );
+  }
+
+  const txHash = sendRes.hash;
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const status = await server.getTransaction(txHash);
+    if (status.status === "SUCCESS") {
+      const returnValue = status.returnValue
+        ? scValToNative(status.returnValue)
+        : undefined;
+      return { hash: txHash, returnValue };
+    }
+    if (status.status === "FAILED") {
+      throw new Error(`Transaction failed on-chain (hash: ${txHash})`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
+
+  return { hash: txHash };
+}
+
+export function encodeSideEnum(side: "Yes" | "No"): xdr.ScVal {
+  return xdr.ScVal.scvVec([nativeToScVal(side, { type: "symbol" })]);
+}
+
+export async function placeBetOnChain(
+  wallet: WalletSigner,
+  marketId: number,
+  side: "Yes" | "No",
+  amountStroops: bigint
+): Promise<TxResult> {
+  return submitContractCall(wallet, CONTRACTS.predictionMarket, "place_bet", [
+    new Address(wallet.publicKey).toScVal(),
+    nativeToScVal(BigInt(marketId), { type: "u64" }),
+    encodeSideEnum(side),
+    nativeToScVal(amountStroops, { type: "i128" }),
+  ]);
+}
+
+export async function createMarketOnChain(
+  wallet: WalletSigner,
+  params: {
+    asset: SupportedAsset;
+    strikePrice8: bigint;
+    lockTime: number;
+    expiryTime: number;
+    isAbove: boolean;
+  }
+): Promise<TxResult> {
+  return submitContractCall(
+    wallet,
+    CONTRACTS.predictionMarket,
+    "create_market",
+    [
+      new Address(wallet.publicKey).toScVal(),
+      nativeToScVal(params.asset, { type: "symbol" }),
+      nativeToScVal(params.strikePrice8, { type: "i128" }),
+      nativeToScVal(BigInt(params.lockTime), { type: "u64" }),
+      nativeToScVal(BigInt(params.expiryTime), { type: "u64" }),
+      nativeToScVal(params.isAbove, { type: "bool" }),
+    ]
+  );
+}
+
+export async function settleMarketOnChain(
+  wallet: WalletSigner,
+  marketId: number
+): Promise<TxResult> {
+  return submitContractCall(wallet, CONTRACTS.predictionMarket, "settle", [
+    nativeToScVal(BigInt(marketId), { type: "u64" }),
+  ]);
+}
+
+export async function triggerEmergencyRefundOnChain(
+  wallet: WalletSigner,
+  marketId: number
+): Promise<TxResult> {
+  return submitContractCall(
+    wallet,
+    CONTRACTS.predictionMarket,
+    "trigger_emergency_refund",
+    [nativeToScVal(BigInt(marketId), { type: "u64" })]
+  );
+}
+
+export async function claimPayoutOnChain(
+  wallet: WalletSigner,
+  marketId: number
+): Promise<TxResult> {
+  return submitContractCall(wallet, CONTRACTS.predictionMarket, "claim", [
+    new Address(wallet.publicKey).toScVal(),
+    nativeToScVal(BigInt(marketId), { type: "u64" }),
+  ]);
+}
+
+export async function setLabOverrideOnChain(
+  wallet: WalletSigner,
+  asset: SupportedAsset,
+  price8: bigint,
+  timestampSecs: number
+): Promise<TxResult> {
+  return submitContractCall(
+    wallet,
+    CONTRACTS.secondaryOracle,
+    "set_lab_override",
+    [
+      new Address(wallet.publicKey).toScVal(),
+      nativeToScVal(asset, { type: "symbol" }),
+      nativeToScVal(price8, { type: "i128" }),
+      nativeToScVal(BigInt(timestampSecs), { type: "u64" }),
+    ]
+  );
+}
+
+export async function clearLabOverrideOnChain(
+  wallet: WalletSigner,
+  asset: SupportedAsset
+): Promise<TxResult> {
+  return submitContractCall(
+    wallet,
+    CONTRACTS.secondaryOracle,
+    "clear_lab_override",
+    [
+      new Address(wallet.publicKey).toScVal(),
+      nativeToScVal(asset, { type: "symbol" }),
+    ]
+  );
+}

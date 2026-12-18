@@ -24,3 +24,4 @@ deployer-secret*
 Thumbs.db
 .vscode/
 .idea/
+*.tsbuildinfo
