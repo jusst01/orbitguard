@@ -1027,7 +1027,26 @@ export function OrbitGuardApp() {
       if (!activeW) return;
       setBusyAction("settle");
       try {
-        const res = await settleMarketOnChain(activeW, marketId);
+        let res;
+        try {
+          res = await settleMarketOnChain(activeW, marketId);
+        } catch (firstErr) {
+          // Stellar ledgers close every ~5s: if clicked right at 0s boundary (Error #8 NotExpiredYet),
+          // wait one ledger close (~6s) and retry once automatically.
+          const firstDecoded = decodeContractError(firstErr);
+          if (firstDecoded.code === 8) {
+            pushToast({
+              tone: "info",
+              title: "Waiting for next Stellar ledger close…",
+              detail:
+                "Expiry reached locally; retrying settlement on the next ~5s Protocol 30 ledger.",
+            });
+            await new Promise((resolve) => setTimeout(resolve, 6000));
+            res = await settleMarketOnChain(activeW, marketId);
+          } else {
+            throw firstErr;
+          }
+        }
         recordSessionTx({
           label: `Settle Market #${marketId}`,
           status: "confirmed",
