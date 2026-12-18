@@ -16,7 +16,12 @@ import {
   type SupportedAsset,
 } from "@/lib/contracts";
 import { formatAge, formatBps, formatPrice8 } from "@/lib/format";
-import type { GuardSnapshot, SecondaryOracleMeta } from "@/lib/soroban";
+import {
+  type GuardSnapshot,
+  type SecondaryOracleMeta,
+  getReflectorReading,
+  getSecondaryReading,
+} from "@/lib/soroban";
 
 interface OracleTelemetryBarProps {
   asset: SupportedAsset;
@@ -43,8 +48,8 @@ export function OracleTelemetryBar({
   syncingFeed,
   walletConnected,
 }: OracleTelemetryBarProps) {
-  const reflectorReading = snapshot?.readings[0] ?? null;
-  const secondaryReading = snapshot?.readings[1] ?? null;
+  const reflectorReading = getReflectorReading(snapshot);
+  const secondaryReading = getSecondaryReading(snapshot);
 
   // Compute live visual spread even when a feed is stale (for diagnostic visibility)
   let displayedSpreadBps = snapshot?.spreadBps ?? 0;
@@ -75,8 +80,12 @@ export function OracleTelemetryBar({
     : null;
 
   const isHealthy = snapshot?.healthy ?? false;
-  const isStaleFault = snapshot ? !snapshot.healthy && snapshot.errorCode === 4 : false;
-  const isSpreadFault = snapshot ? !snapshot.healthy && snapshot.errorCode === 5 : false;
+  const isStaleFault = snapshot
+    ? !snapshot.healthy && snapshot.errorCode === 4
+    : false;
+  const isSpreadFault = snapshot
+    ? !snapshot.healthy && snapshot.errorCode === 5
+    : false;
 
   const displayPrice =
     snapshot && snapshot.medianPrice > 0n
@@ -85,9 +94,17 @@ export function OracleTelemetryBar({
         ? formatPrice8(reflectorReading.normalizedPrice, asset)
         : "—";
 
-  const oldestFreshAge = snapshot
-    ? Math.max(...snapshot.readings.map((r) => r.ageSecs), 0)
-    : 0;
+  // Ignore missing feeds (timestamp === 0) so age_secs never prints "~57 years"
+  const validTimestampReadings = snapshot
+    ? snapshot.readings.filter((r) => r.timestamp > 0)
+    : [];
+  const hasMissingFeed = snapshot
+    ? snapshot.readings.some((r) => r.timestamp === 0 || !r.isValid)
+    : false;
+  const oldestValidAge =
+    validTimestampReadings.length > 0
+      ? Math.max(...validTimestampReadings.map((r) => r.ageSecs), 0)
+      : null;
 
   return (
     <section
@@ -329,10 +346,11 @@ export function OracleTelemetryBar({
               reading: secondaryReading,
               badge: secondaryMeta?.isLabOverridden
                 ? "Lab override"
-                : `Nonce #${secondaryMeta?.nonce ?? "—"}`,
+                : `Ed25519 #${secondaryMeta?.nonce ?? "—"}`,
             },
           ].map((item) => {
             const fresh = item.reading?.isFresh ?? false;
+            const hasTs = Boolean(item.reading && item.reading.timestamp > 0);
             return (
               <div
                 key={item.title}
@@ -346,7 +364,7 @@ export function OracleTelemetryBar({
                     className={`h-2 w-2 shrink-0 rounded-full ${
                       fresh ? "bg-success-solid" : "bg-danger-solid"
                     }`}
-                    title={fresh ? "Fresh (<900s)" : "Stale (>900s)"}
+                    title={fresh ? "Fresh (<900s)" : "Stale or missing"}
                   />
                 </div>
                 <div className="mt-1 font-mono text-sm font-semibold text-text-primary tabular">
@@ -358,7 +376,9 @@ export function OracleTelemetryBar({
                   <span className="inline-flex items-center gap-1">
                     <Clock size={11} strokeWidth={1.75} absoluteStrokeWidth />
                     <span>
-                      {item.reading ? formatAge(item.reading.ageSecs) : "—"}
+                      {hasTs && item.reading
+                        ? formatAge(item.reading.ageSecs)
+                        : "Missing"}
                     </span>
                   </span>
                   <span className="truncate">{item.badge}</span>
@@ -374,7 +394,12 @@ export function OracleTelemetryBar({
         <span>
           Observed spread: {formatBps(displayedSpreadBps)} · Freshness ceiling:{" "}
           {GUARD_PARAMS.maxStalenessSecs}s (max feed age:{" "}
-          {snapshot ? formatAge(oldestFreshAge) : "—"})
+          {hasMissingFeed
+            ? "feed missing"
+            : oldestValidAge !== null
+              ? formatAge(oldestValidAge)
+              : "—"}
+          )
         </span>
         <span>
           CAP-0088 hardened ·{" "}

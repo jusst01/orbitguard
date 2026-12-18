@@ -240,9 +240,10 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
               <code className="font-mono text-xs text-text-primary">
                 deployments/testnet.json
               </code>{" "}
-              — full Market #1 lifecycle, +15% manipulation circuit-breaker
-              rejection, recovery, settlement, 50 XLM claim, and active Markets
-              #2–#4.
+              — independent Kraken/Coinbase/Bitstamp Ed25519 signed feed, full
+              Market #1 lifecycle, +15% manipulation circuit-breaker rejection
+              (Error #15 / #5), recovery, settlement, 50 XLM claim, and funded
+              open Markets #2–#4.
             </p>
           </div>
           <span className="font-mono text-xs text-text-muted tabular">

@@ -5,6 +5,7 @@ import {
   AlertOctagon,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Flame,
   Play,
   RefreshCw,
@@ -12,15 +13,30 @@ import {
   ShieldAlert,
   ShieldCheck,
   Terminal,
+  Zap,
 } from "lucide-react";
 import {
   GUARD_ERROR_MAP,
   GUARD_PARAMS,
   SUPPORTED_ASSETS,
   type SupportedAsset,
+  explorerTxUrl,
 } from "@/lib/contracts";
-import { formatAge, formatBps, formatPrice8, parsePriceTo8 } from "@/lib/format";
-import type { GuardSnapshot, SecondaryOracleMeta } from "@/lib/soroban";
+import {
+  formatAge,
+  formatBps,
+  formatPrice8,
+  parsePriceTo8,
+  truncateAddress,
+} from "@/lib/format";
+import {
+  type GuardSnapshot,
+  type HistoricalPricePoint,
+  type SecondaryOracleMeta,
+  getReflectorReading,
+  getSecondaryReading,
+} from "@/lib/soroban";
+import { MarketOracleChart } from "./MarketOracleChart";
 
 export interface SimulationProofResult {
   asset: SupportedAsset;
@@ -33,6 +49,25 @@ export interface SimulationProofResult {
   name?: string;
   friendly?: string;
   raw?: string;
+  marketCheck?: {
+    marketId: number;
+    ok: boolean;
+    code?: number;
+    name?: string;
+    friendly?: string;
+    raw?: string;
+  } | null;
+}
+
+export interface GuidedProofState {
+  asset: SupportedAsset;
+  stage: "idle" | "injecting" | "verifying" | "restoring" | "done" | "error";
+  injectTx?: string;
+  clearTx?: string;
+  guardCode?: number;
+  marketCode?: number;
+  spreadBps?: number;
+  errorMessage?: string;
 }
 
 interface ChaosLabViewProps {
@@ -40,14 +75,18 @@ interface ChaosLabViewProps {
   onSelectAsset: (asset: SupportedAsset) => void;
   snapshot: GuardSnapshot | null;
   secondaryMeta: SecondaryOracleMeta | null;
+  history: HistoricalPricePoint[];
+  loadingChain: boolean;
   walletConnected: boolean;
   busyAction: string | null;
   simProof: SimulationProofResult | null;
+  guidedProof: GuidedProofState | null;
   onSyncMatchReflector: () => Promise<void>;
   onInjectPreset: (kind: "pump15" | "crash12" | "stale30m") => Promise<void>;
   onInjectCustom: (price8: bigint, ageOffsetSecs: number) => Promise<void>;
   onClearOverride: () => Promise<void>;
   onSimulateGuardedPrice: () => Promise<void>;
+  onRunGuidedAttackProof: () => Promise<void>;
   onConnectJudgeWallet: () => Promise<void>;
 }
 
@@ -56,25 +95,34 @@ export function ChaosLabView({
   onSelectAsset,
   snapshot,
   secondaryMeta,
+  history,
+  loadingChain,
   walletConnected,
   busyAction,
   simProof,
+  guidedProof,
   onSyncMatchReflector,
   onInjectPreset,
   onInjectCustom,
   onClearOverride,
   onSimulateGuardedPrice,
+  onRunGuidedAttackProof,
   onConnectJudgeWallet,
 }: ChaosLabViewProps) {
   const [customPrice, setCustomPrice] = useState("");
   const [customAgeMins, setCustomAgeMins] = useState("0");
   const [customError, setCustomError] = useState<string | null>(null);
 
-  const reflector = snapshot?.readings[0] ?? null;
-  const secondary = snapshot?.readings[1] ?? null;
+  const reflector = getReflectorReading(snapshot);
+  const secondary = getSecondaryReading(snapshot);
   const errorInfo = snapshot
     ? GUARD_ERROR_MAP[snapshot.errorCode] ?? GUARD_ERROR_MAP[4]
     : null;
+
+  const activeSimProof =
+    simProof && simProof.asset === asset ? simProof : null;
+  const activeGuided =
+    guidedProof && guidedProof.asset === asset ? guidedProof : null;
 
   async function handleCustomSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -90,7 +138,7 @@ export function ChaosLabView({
 
   return (
     <div className="space-y-6">
-      {/* Intro & Live Mode Banner */}
+      {/* Intro & 1-Click Guided Attack Proof Banner */}
       <section className="surface-card rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-[65ch]">
@@ -98,18 +146,22 @@ export function ChaosLabView({
               Testnet Oracle Chaos Lab
             </h2>
             <p className="mt-1.5 text-sm leading-[1.55] text-text-secondary">
-              Prove OrbitGuard’s circuit breaker directly on Stellar Protocol 30
-              Testnet. Inject a real on-chain price manipulation or staleness
-              fault into{" "}
+              Prove OrbitGuard’s circuit breaker live on Stellar Protocol 30
+              Testnet. Inject a real on-chain price spoof or staleness fault
+              into{" "}
               <code className="font-mono text-xs text-text-primary">
                 secondary-oracle
               </code>
-              , then execute{" "}
+              , watch the secondary dot breach the ±200 bps corridor below, and
+              verify both{" "}
               <code className="font-mono text-xs text-text-primary">
-                oracle-guard::get_guarded_price
+                oracle-guard (#5)
               </code>{" "}
-              to inspect the live typed Soroban rejection before restoring
-              quorum.
+              and{" "}
+              <code className="font-mono text-xs text-text-primary">
+                prediction-market (#15)
+              </code>{" "}
+              revert deterministically.
             </p>
           </div>
 
@@ -134,12 +186,121 @@ export function ChaosLabView({
           </div>
         </div>
 
+        {/* 1-Click Guided Attack Proof Bar */}
+        <div className="mt-5 rounded-xl border border-danger-border bg-danger-subtle p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-danger-text">
+                <Zap size={15} strokeWidth={2} absoluteStrokeWidth />
+                <span>1-Click Guided Attack Proof ({asset}/USD)</span>
+              </div>
+              <p className="mt-0.5 text-xs leading-[1.45] text-danger-text">
+                Automatically runs 3 real Protocol 30 steps: (1) inject +15%
+                spoof on-chain → (2) prove Guard{" "}
+                <code className="font-mono">#5</code> &amp; Market{" "}
+                <code className="font-mono">#15</code> reverts → (3) clear back
+                to our live independent Ed25519 feed.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void onRunGuidedAttackProof()}
+              disabled={busyAction !== null || !reflector?.normalizedPrice}
+              className="pressable inline-flex items-center gap-1.5 rounded-lg bg-danger-solid ps-3.5 pe-4 py-2 text-xs font-semibold text-text-on-accent hover:opacity-95 disabled:opacity-50"
+            >
+              <Flame size={14} strokeWidth={2} absoluteStrokeWidth />
+              <span>
+                {busyAction === "guided"
+                  ? "Running Guided Proof…"
+                  : walletConnected
+                    ? `Run 1-Click +15% ${asset} Proof`
+                    : `Connect Judge Wallet & Run Proof`}
+              </span>
+            </button>
+          </div>
+
+          {activeGuided && activeGuided.stage !== "idle" ? (
+            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-danger-border/40 pt-3 sm:grid-cols-3">
+              {[
+                {
+                  step: "1. Inject +15% Spoof",
+                  done: Boolean(activeGuided.injectTx),
+                  active: activeGuided.stage === "injecting",
+                  tx: activeGuided.injectTx,
+                  note: activeGuided.spreadBps
+                    ? `Spread ${activeGuided.spreadBps} bps`
+                    : "Submitting TX…",
+                },
+                {
+                  step: "2. Verify #5 & #15 Reverts",
+                  done:
+                    activeGuided.stage === "restoring" ||
+                    activeGuided.stage === "done",
+                  active: activeGuided.stage === "verifying",
+                  note:
+                    activeGuided.guardCode !== undefined
+                      ? `Guard #${activeGuided.guardCode} · Market #${activeGuided.marketCode ?? "15"}`
+                      : "Simulating contracts…",
+                },
+                {
+                  step: "3. Clear → Ed25519 Healthy",
+                  done: activeGuided.stage === "done",
+                  active: activeGuided.stage === "restoring",
+                  tx: activeGuided.clearTx,
+                  note:
+                    activeGuided.stage === "done"
+                      ? "Quorum 2/2 restored"
+                      : "Clearing override…",
+                },
+              ].map((s) => (
+                <div
+                  key={s.step}
+                  className="rounded-lg border border-border-subtle bg-bg-surface px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2 font-semibold text-text-primary">
+                    <span>{s.step}</span>
+                    {s.done ? (
+                      <CheckCircle2
+                        size={14}
+                        strokeWidth={2}
+                        absoluteStrokeWidth
+                        className="text-success-solid"
+                      />
+                    ) : s.active ? (
+                      <RefreshCw
+                        size={13}
+                        strokeWidth={2}
+                        absoluteStrokeWidth
+                        className="animate-spin text-accent-solid"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[11px] text-text-secondary">
+                    <span>{s.note}</span>
+                    {s.tx ? (
+                      <a
+                        href={explorerTxUrl(s.tx)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 text-accent-text underline"
+                      >
+                        <span>{truncateAddress(s.tx, 5, 4)}</span>
+                        <ExternalLink size={10} strokeWidth={2} />
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
         {!walletConnected ? (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent-border bg-accent-subtle px-4 py-3">
             <p className="text-sm text-accent-text">
-              Connect Freighter or spin up a{" "}
-              <strong>1-Click Testnet Judge Wallet</strong> (auto-funded via
-              Friendbot) to sign live Chaos Lab transactions on-chain.
+              Or spin up a <strong>1-Click Testnet Judge Wallet</strong>{" "}
+              (auto-funded 10,000 XLM via Friendbot) to trigger individual Chaos
+              Lab attacks manually below.
             </p>
             <button
               type="button"
@@ -153,15 +314,25 @@ export function ChaosLabView({
         ) : null}
       </section>
 
+      {/* Live Visual ±200 bps Corridor Telemetry synced to Chaos Lab attacks */}
+      <MarketOracleChart
+        asset={asset}
+        history={history}
+        snapshot={snapshot}
+        secondaryMeta={secondaryMeta}
+        loading={loadingChain}
+        compact
+      />
+
       {/* Main 2-column Lab Workbench */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: Attack & Recovery Controls */}
         <section className="surface-card rounded-2xl p-5 sm:p-6 lg:col-span-7">
           <h3 className="text-base font-semibold leading-[1.3] text-text-primary">
-            On-chain fault injection &amp; recovery ({asset}/USD)
+            Manual on-chain fault injection &amp; recovery ({asset}/USD)
           </h3>
           <p className="mt-1 text-sm text-text-secondary">
-            Each button submits a real signed{" "}
+            Each control submits a real signed{" "}
             <code className="font-mono text-xs text-text-primary">
               set_lab_override
             </code>{" "}
@@ -172,44 +343,66 @@ export function ChaosLabView({
             transaction to Protocol 30 Testnet.
           </p>
 
-          {/* Step A: Restore / Sync Healthy Quorum */}
+          {/* Step A: Clear Override (returns to live Ed25519) OR Quick Sync */}
           <div className="mt-5 rounded-xl border border-success-border bg-success-subtle p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-1.5 text-sm font-semibold text-success-text">
                   <ShieldCheck size={16} strokeWidth={2} absoluteStrokeWidth />
-                  <span>Restore healthy 2/2 quorum</span>
+                  <span>
+                    {secondaryMeta?.isLabOverridden
+                      ? "Clear override → restore live Ed25519 feed"
+                      : "Restore / sync healthy 2/2 quorum"}
+                  </span>
                 </div>
                 <p className="mt-0.5 text-xs leading-[1.45] text-success-text">
-                  Syncs Secondary Oracle to Reflector’s live spot price (
-                  {reflector && reflector.normalizedPrice > 0n
-                    ? formatPrice8(reflector.normalizedPrice, asset)
-                    : "loading…"}
-                  ) with current ledger timestamp so spread = 0 bps.
+                  {secondaryMeta?.isLabOverridden
+                    ? "Clears temporary Lab Override so oracle-guard reads our live independent Kraken/Coinbase/Bitstamp Ed25519 feed underneath."
+                    : `Syncs Secondary Oracle to Reflector’s spot (${
+                        reflector && reflector.normalizedPrice > 0n
+                          ? formatPrice8(reflector.normalizedPrice, asset)
+                          : "loading…"
+                      }) with current ledger timestamp if background relayer is paused.`}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onSyncMatchReflector}
-                disabled={
-                  !walletConnected ||
-                  busyAction !== null ||
-                  !reflector?.normalizedPrice
-                }
-                className="pressable inline-flex items-center gap-1.5 rounded-lg bg-success-solid ps-3 pe-3.5 py-2 text-xs font-semibold text-text-on-accent hover:opacity-95 disabled:opacity-50"
-              >
-                <RefreshCw
-                  size={14}
-                  strokeWidth={2}
-                  absoluteStrokeWidth
-                  className={busyAction === "sync" ? "animate-spin" : ""}
-                />
-                <span>
-                  {busyAction === "sync"
-                    ? "Submitting…"
-                    : `Sync ${asset} to Reflector`}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {secondaryMeta?.isLabOverridden ? (
+                  <button
+                    type="button"
+                    onClick={onClearOverride}
+                    disabled={busyAction !== null}
+                    className="pressable inline-flex items-center gap-1.5 rounded-lg bg-success-solid ps-3 pe-3.5 py-2 text-xs font-semibold text-text-on-accent hover:opacity-95 disabled:opacity-50"
+                  >
+                    <RotateCcw size={14} strokeWidth={2} absoluteStrokeWidth />
+                    <span>
+                      {busyAction === "clear"
+                        ? "Clearing…"
+                        : "Clear Lab Override"}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onSyncMatchReflector}
+                    disabled={
+                      busyAction !== null || !reflector?.normalizedPrice
+                    }
+                    className="pressable inline-flex items-center gap-1.5 rounded-lg bg-success-solid ps-3 pe-3.5 py-2 text-xs font-semibold text-text-on-accent hover:opacity-95 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      size={14}
+                      strokeWidth={2}
+                      absoluteStrokeWidth
+                      className={busyAction === "sync" ? "animate-spin" : ""}
+                    />
+                    <span>
+                      {busyAction === "sync"
+                        ? "Submitting…"
+                        : `Sync ${asset} to Reflector`}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -222,7 +415,7 @@ export function ChaosLabView({
               <button
                 type="button"
                 onClick={() => onInjectPreset("pump15")}
-                disabled={!walletConnected || busyAction !== null}
+                disabled={busyAction !== null}
                 className="pressable flex flex-col items-start rounded-xl border border-danger-border bg-bg-surface p-3.5 text-left hover:bg-danger-subtle disabled:opacity-50"
               >
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-danger-text">
@@ -238,7 +431,7 @@ export function ChaosLabView({
               <button
                 type="button"
                 onClick={() => onInjectPreset("crash12")}
-                disabled={!walletConnected || busyAction !== null}
+                disabled={busyAction !== null}
                 className="pressable flex flex-col items-start rounded-xl border border-danger-border bg-bg-surface p-3.5 text-left hover:bg-danger-subtle disabled:opacity-50"
               >
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-danger-text">
@@ -254,7 +447,7 @@ export function ChaosLabView({
               <button
                 type="button"
                 onClick={() => onInjectPreset("stale30m")}
-                disabled={!walletConnected || busyAction !== null}
+                disabled={busyAction !== null}
                 className="pressable flex flex-col items-start rounded-xl border border-warning-border bg-bg-surface p-3.5 text-left hover:bg-warning-subtle disabled:opacity-50"
               >
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-warning-text">
@@ -321,7 +514,7 @@ export function ChaosLabView({
               <div className="flex items-end sm:col-span-3">
                 <button
                   type="submit"
-                  disabled={!walletConnected || busyAction !== null}
+                  disabled={busyAction !== null}
                   className="pressable w-full rounded-lg border border-border-strong bg-bg-surface px-3 py-2 text-sm font-semibold text-text-primary hover:bg-bg-page disabled:opacity-50"
                 >
                   Apply
@@ -333,24 +526,20 @@ export function ChaosLabView({
             ) : null}
           </form>
 
-          {/* Clear override button */}
+          {/* Override status footer */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-separator pt-4">
             <div className="text-xs text-text-secondary">
-              Lab override status:{" "}
+              Secondary feed source:{" "}
               <strong className="font-mono text-text-primary">
                 {secondaryMeta?.isLabOverridden
-                  ? "ACTIVE (temporary storage)"
-                  : "NONE (using Ed25519 signed feed)"}
+                  ? "LAB OVERRIDE (temporary storage)"
+                  : `LIVE Ed25519 SIGNED (nonce #${secondaryMeta?.nonce ?? "—"})`}
               </strong>
             </div>
             <button
               type="button"
               onClick={onClearOverride}
-              disabled={
-                !walletConnected ||
-                busyAction !== null ||
-                !secondaryMeta?.isLabOverridden
-              }
+              disabled={busyAction !== null || !secondaryMeta?.isLabOverridden}
               className="pressable inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-bg-surface ps-3 pe-3.5 py-1.5 text-xs font-semibold text-text-primary hover:border-border-strong hover:bg-bg-sunken disabled:opacity-45"
             >
               <RotateCcw size={13} strokeWidth={2} absoluteStrokeWidth />
@@ -361,12 +550,12 @@ export function ChaosLabView({
           </div>
         </section>
 
-        {/* Right: Live Contract Simulation Verifier */}
+        {/* Right: Dual Live Contract Simulation Verifier (#5 + #15) */}
         <section className="surface-card flex flex-col justify-between rounded-2xl p-5 sm:p-6 lg:col-span-5">
           <div>
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-semibold leading-[1.3] text-text-primary">
-                Live contract proof verifier
+                Dual contract proof verifier
               </h3>
               <span className="rounded-md bg-bg-sunken px-2 py-0.5 font-mono text-xs text-text-muted">
                 Read-only RPC
@@ -377,12 +566,11 @@ export function ChaosLabView({
               <code className="font-mono text-xs text-text-primary">
                 oracle-guard::get_guarded_price(&quot;{asset}&quot;)
               </code>{" "}
-              directly against the Stellar Protocol 30 node (same guard invoked
-              by{" "}
+              AND{" "}
               <code className="font-mono text-xs text-text-primary">
-                prediction-market::settle
-              </code>
-              ).
+                prediction-market::place_bet
+              </code>{" "}
+              directly against the live Stellar Protocol 30 node.
             </p>
 
             {/* Current live invariants table */}
@@ -391,7 +579,7 @@ export function ChaosLabView({
                 <dt className="text-text-secondary">Reflector Feed #1</dt>
                 <dd className="font-mono font-semibold text-text-primary tabular">
                   {reflector
-                    ? `${formatPrice8(reflector.normalizedPrice, asset)} (${formatAge(reflector.ageSecs)})`
+                    ? `${formatPrice8(reflector.normalizedPrice, asset)} (${reflector.timestamp > 0 ? formatAge(reflector.ageSecs) : "missing"})`
                     : "—"}
                 </dd>
               </div>
@@ -399,7 +587,7 @@ export function ChaosLabView({
                 <dt className="text-text-secondary">Secondary Feed #2</dt>
                 <dd className="font-mono font-semibold text-text-primary tabular">
                   {secondary
-                    ? `${formatPrice8(secondary.normalizedPrice, asset)} (${formatAge(secondary.ageSecs)})`
+                    ? `${formatPrice8(secondary.normalizedPrice, asset)} (${secondary.timestamp > 0 ? formatAge(secondary.ageSecs) : "missing"})`
                     : "—"}
                 </dd>
               </div>
@@ -438,55 +626,117 @@ export function ChaosLabView({
               />
               <span>
                 {busyAction === "simulate"
-                  ? "Simulating on Protocol 30…"
-                  : `Verify get_guarded_price("${asset}")`}
+                  ? "Simulating both contracts…"
+                  : `Verify Guard (#5) & Market (#15) on ${asset}`}
               </span>
             </button>
 
             {/* Live Raw Soroban Output Console */}
-            {simProof ? (
-              <div
-                className={`mt-4 rounded-xl border p-3.5 ${
-                  simProof.ok
-                    ? "border-success-border bg-success-subtle"
-                    : "border-danger-border bg-danger-subtle"
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  {simProof.ok ? (
-                    <CheckCircle2
-                      size={15}
-                      strokeWidth={2}
-                      absoluteStrokeWidth
-                      className="text-success-solid"
-                    />
-                  ) : (
-                    <AlertOctagon
-                      size={15}
-                      strokeWidth={2}
-                      absoluteStrokeWidth
-                      className="text-danger-solid"
-                    />
-                  )}
-                  <span
-                    className={
-                      simProof.ok ? "text-success-text" : "text-danger-text"
-                    }
-                  >
-                    {simProof.ok
-                      ? `Guarded price accepted: ${formatPrice8(simProof.price ?? 0n, simProof.asset)}`
-                      : `Contract reverted: Error #${simProof.code ?? "?"} (${simProof.name ?? "GuardError"})`}
-                  </span>
-                </div>
-                <div className="mt-2 rounded-lg bg-bg-rail p-2.5 font-mono text-[11px] leading-[1.5] text-text-inverse break-all">
-                  <div className="mb-1 flex items-center gap-1.5 text-text-inverse-muted">
-                    <Terminal size={12} strokeWidth={2} absoluteStrokeWidth />
-                    <span>Soroban Protocol 30 RPC Response</span>
+            {activeSimProof ? (
+              <div className="mt-4 space-y-2.5">
+                {/* 1. oracle-guard result */}
+                <div
+                  className={`rounded-xl border p-3.5 ${
+                    activeSimProof.ok
+                      ? "border-success-border bg-success-subtle"
+                      : "border-danger-border bg-danger-subtle"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold">
+                    {activeSimProof.ok ? (
+                      <CheckCircle2
+                        size={15}
+                        strokeWidth={2}
+                        absoluteStrokeWidth
+                        className="text-success-solid"
+                      />
+                    ) : (
+                      <AlertOctagon
+                        size={15}
+                        strokeWidth={2}
+                        absoluteStrokeWidth
+                        className="text-danger-solid"
+                      />
+                    )}
+                    <span
+                      className={
+                        activeSimProof.ok
+                          ? "text-success-text"
+                          : "text-danger-text"
+                      }
+                    >
+                      {activeSimProof.ok
+                        ? `oracle-guard ACCEPTED: ${formatPrice8(activeSimProof.price ?? 0n, activeSimProof.asset)}`
+                        : `oracle-guard REVERTED: Error #${activeSimProof.code ?? "?"} (${activeSimProof.name ?? "GuardError"})`}
+                    </span>
                   </div>
-                  {simProof.ok
-                    ? `GuardedPrice { asset: "${simProof.asset}", price: ${simProof.price?.toString()}, spread_bps: ${simProof.spreadBps}, fresh_count: ${simProof.freshCount} }`
-                    : simProof.raw}
+                  <div className="mt-2 rounded-lg bg-bg-rail p-2.5 font-mono text-[11px] leading-[1.5] text-text-inverse break-all">
+                    <div className="mb-1 flex items-center gap-1.5 text-text-inverse-muted">
+                      <Terminal size={12} strokeWidth={2} absoluteStrokeWidth />
+                      <span>oracle-guard::get_guarded_price(&quot;{activeSimProof.asset}&quot;)</span>
+                    </div>
+                    {activeSimProof.ok
+                      ? `GuardedPrice { asset: "${activeSimProof.asset}", price: ${activeSimProof.price?.toString()}, spread_bps: ${activeSimProof.spreadBps}, fresh_count: ${activeSimProof.freshCount} }`
+                      : activeSimProof.raw}
+                  </div>
                 </div>
+
+                {/* 2. prediction-market result */}
+                {activeSimProof.marketCheck ? (
+                  <div
+                    className={`rounded-xl border p-3.5 ${
+                      activeSimProof.marketCheck.ok
+                        ? "border-success-border bg-success-subtle"
+                        : "border-danger-border bg-danger-subtle"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      {activeSimProof.marketCheck.ok ? (
+                        <CheckCircle2
+                          size={15}
+                          strokeWidth={2}
+                          absoluteStrokeWidth
+                          className="text-success-solid"
+                        />
+                      ) : (
+                        <AlertOctagon
+                          size={15}
+                          strokeWidth={2}
+                          absoluteStrokeWidth
+                          className="text-danger-solid"
+                        />
+                      )}
+                      <span
+                        className={
+                          activeSimProof.marketCheck.ok
+                            ? "text-success-text"
+                            : "text-danger-text"
+                        }
+                      >
+                        {activeSimProof.marketCheck.ok
+                          ? `prediction-market #${activeSimProof.marketCheck.marketId} ACCEPTED bet`
+                          : `prediction-market #${activeSimProof.marketCheck.marketId} REVERTED: Error #${activeSimProof.marketCheck.code ?? "?"} (${activeSimProof.marketCheck.name ?? "MarketError"})`}
+                      </span>
+                    </div>
+                    {!activeSimProof.marketCheck.ok &&
+                    activeSimProof.marketCheck.raw ? (
+                      <div className="mt-2 rounded-lg bg-bg-rail p-2.5 font-mono text-[11px] leading-[1.5] text-text-inverse break-all">
+                        <div className="mb-1 flex items-center gap-1.5 text-text-inverse-muted">
+                          <Terminal
+                            size={12}
+                            strokeWidth={2}
+                            absoluteStrokeWidth
+                          />
+                          <span>
+                            prediction-market::place_bet(market_id=
+                            {activeSimProof.marketCheck.marketId})
+                          </span>
+                        </div>
+                        {activeSimProof.marketCheck.raw}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>

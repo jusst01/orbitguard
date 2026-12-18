@@ -1,34 +1,44 @@
 "use client";
 
+import { useState } from "react";
 import {
-  ArrowDown,
   ArrowRight,
   BookOpen,
   CheckCircle2,
   FlaskConical,
-  Layers,
-  Lock,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
 import {
-  CONTRACTS,
   GUARD_PARAMS,
   STELLAR_CONFIG,
+  SUPPORTED_ASSETS,
   type SupportedAsset,
 } from "@/lib/contracts";
-import { formatPrice8, formatXlm, truncateAddress } from "@/lib/format";
-import type { GuardSnapshot, MarketRecord } from "@/lib/soroban";
+import { formatPrice8, formatXlm } from "@/lib/format";
+import {
+  type GuardSnapshot,
+  type HistoricalPricePoint,
+  type MarketRecord,
+  type SecondaryOracleMeta,
+  getReflectorReading,
+} from "@/lib/soroban";
 import type { WorkspaceTab } from "./Header";
+import { MarketOracleChart } from "./MarketOracleChart";
 
 interface OverviewViewProps {
   ledgerSequence: number | null;
+  nowSecs: number;
   markets: MarketRecord[];
   snapshotsByAsset: Partial<Record<SupportedAsset, GuardSnapshot>>;
+  secondaryMetaByAsset: Partial<Record<SupportedAsset, SecondaryOracleMeta>>;
+  historyByAsset: Partial<Record<SupportedAsset, HistoricalPricePoint[]>>;
+  loadingChain: boolean;
   walletConnected: boolean;
   onNavigate: (tab: WorkspaceTab) => void;
+  onOpenChaosLabForAsset: (asset: SupportedAsset) => void;
   onConnectJudgeWallet: () => Promise<void>;
   onQuickSyncXlm: () => Promise<void>;
   busyAction: string | null;
@@ -39,63 +49,78 @@ const COMPARISON_ROWS = [
     dimension: "Oracle feed integrity",
     standard: "Relies on 1 unverified price feed",
     orbitguard:
-      "Enforces ≥ 2 independent SEP-40 feeds (Reflector + Ed25519 signed) normalized to 10⁸ decimals",
+      "Enforces ≥ 2 independent SEP-40 feeds (Reflector + 3-exchange Kraken/Coinbase/Bitstamp Ed25519 signer) normalized to 10⁸ decimals",
   },
   {
     dimension: "Price manipulation at expiry",
     standard: "Single bad tick settles entire pool to the wrong side permanently",
     orbitguard:
-      "Circuit breaker trips above 200 bps (2.00%) spread or 10% jump — blocks settlement on-chain (Error #15)",
+      "Circuit breaker trips above 200 bps (2.00%) spread or 10% jump — blocks bets & settlement on-chain (Error #5 / #15)",
   },
   {
     dimension: "Liquidity & solvency risk",
     standard: "AMM LPs absorb toxic flow and directional impermanent loss",
     orbitguard:
-      "Zero-LP-risk pari-mutuel XLM SAC escrow (0% Testnet fee) with 100% auto-refund on 1-sided pools",
+      "Zero-LP-risk pari-mutuel XLM SAC escrow (0% Testnet fee, 0.1 XLM min stake) with 100% auto-refund on 1-sided pools",
   },
   {
     dimension: "Prolonged oracle outage",
-    standard: "Markets stay frozen and user collateral can be trapped indefinitely",
+    standard: "Markets stay frozen or can be grief-refunded when healthy",
     orbitguard:
-      "Permissionless emergency refund unlocks at expiry + 900s grace period — 100% principal always recoverable",
+      "Permissionless emergency refund unlocks after expiry + 1,800s grace ONLY when oracle remains tripped (Error #17 blocks healthy griefing)",
   },
   {
-    dimension: "Protocol 30 readiness",
-    standard: "Strict monotonic timestamp checks fail on duplicate ledger timestamps",
+    dimension: "Protocol 30 & TTL readiness",
+    standard: "Duplicate timestamps fail checks & state archives after ~7 days",
     orbitguard:
-      "CAP-0088 hardened using saturating age arithmetic and explicit lock-to-expiry settlement windows",
+      "CAP-0088 saturating timestamps plus automatic 30-day instance & persistent storage TTL extensions on every write",
   },
 ];
 
 export function OverviewView({
   ledgerSequence,
+  nowSecs,
   markets,
   snapshotsByAsset,
+  secondaryMetaByAsset,
+  historyByAsset,
+  loadingChain,
   walletConnected,
   onNavigate,
+  onOpenChaosLabForAsset,
   onConnectJudgeWallet,
   onQuickSyncXlm,
   busyAction,
 }: OverviewViewProps) {
+  const [heroAsset, setHeroAsset] = useState<SupportedAsset>("XLM");
+
   const xlmSnap = snapshotsByAsset.XLM ?? null;
+  const heroSnap = snapshotsByAsset[heroAsset] ?? null;
+  const heroMeta = secondaryMetaByAsset[heroAsset] ?? null;
+  const heroHistory = historyByAsset[heroAsset] ?? [];
+
   const totalPooledStroops = markets.reduce(
     (acc, m) => acc + m.yesPool + m.noPool,
     0n
   );
-  const openCount = markets.filter((m) => m.status === "Open").length;
+  const openCount = markets.filter(
+    (m) => m.status === "Open" && nowSecs < m.lockTime
+  ).length;
   const settledCount = markets.filter((m) => m.status !== "Open").length;
+
+  const xlmReflector = getReflectorReading(xlmSnap);
   const xlmSpot =
     xlmSnap && xlmSnap.medianPrice > 0n
       ? formatPrice8(xlmSnap.medianPrice, "XLM")
-      : xlmSnap?.readings[0]?.normalizedPrice
-        ? formatPrice8(xlmSnap.readings[0].normalizedPrice, "XLM")
+      : xlmReflector && xlmReflector.normalizedPrice > 0n
+        ? formatPrice8(xlmReflector.normalizedPrice, "XLM")
         : "Loading…";
 
   return (
     <div className="space-y-8">
-      {/* Asymmetric Hero + Stellar Stack Positioning Diagram */}
+      {/* Asymmetric Hero + Live Interactive ±200 bps Oracle Corridor Above the Fold */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
-        <div className="surface-card flex flex-col justify-between rounded-2xl p-6 sm:p-8 lg:col-span-7">
+        <div className="surface-card flex flex-col justify-between rounded-2xl p-6 sm:p-8 lg:col-span-6">
           <div>
             <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-border-subtle bg-bg-sunken px-3 py-1 font-mono text-xs text-text-secondary">
               <span
@@ -116,20 +141,19 @@ export function OverviewView({
               Oracle-guarded binary options built for Stellar Protocol 30.
             </h1>
 
-            <p className="mt-4 max-w-[62ch] text-base leading-[1.6] text-text-secondary">
+            <p className="mt-4 max-w-[60ch] text-base leading-[1.6] text-text-secondary">
               Single-oracle prediction markets carry a silent wipeout risk: one
               glitched or spoofed price at expiry settles the entire pool to the
               wrong side permanently.{" "}
               <strong className="font-semibold text-text-primary">
                 OrbitGuard
               </strong>{" "}
-              places an on-chain multi-oracle median &amp; circuit-breaker
-              contract (
+              places a reusable Soroban multi-oracle circuit breaker (
               <code className="font-mono text-sm text-text-primary">
                 oracle-guard
               </code>
-              ) directly between live SEP-40 price feeds and zero-LP-risk
-              pari-mutuel pools settled in real Native XLM.
+              ) directly between Reflector SEP-40, our independent Ed25519
+              exchange feed, and zero-LP-risk Native XLM pari-mutuel pools.
             </p>
 
             {/* Primary + Secondary CTAs (strictly 1 filled primary CTA per view) */}
@@ -164,173 +188,114 @@ export function OverviewView({
                 className="pressable inline-flex items-center gap-1.5 rounded-xl px-3 py-3 text-sm font-semibold text-accent-text hover:bg-accent-subtle"
               >
                 <BookOpen size={15} strokeWidth={2} absoluteStrokeWidth />
-                <span>Whitepaper &amp; Roadmap</span>
+                <span>Whitepaper &amp; SDK</span>
               </button>
             </div>
           </div>
 
-          {/* Real-time Protocol Metrics Strip (inset well, never nested card) */}
-          <dl className="mt-8 grid grid-cols-2 gap-4 rounded-xl border border-border-subtle bg-bg-sunken p-4 sm:grid-cols-4">
-            <div>
-              <dt className="text-xs text-text-muted">Live XLM Spot</dt>
-              <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
-                {xlmSpot}
-              </dd>
+          {/* Real-time Protocol Metrics Strip */}
+          <div className="mt-8 space-y-3">
+            <dl className="grid grid-cols-2 gap-4 rounded-xl border border-border-subtle bg-bg-sunken p-4 sm:grid-cols-4">
+              <div>
+                <dt className="text-xs text-text-muted">Live XLM Spot</dt>
+                <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
+                  {xlmSpot}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-text-muted">Active Markets</dt>
+                <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
+                  {openCount} open · {settledCount} final
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-text-muted">Escrowed Volume</dt>
+                <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
+                  {formatXlm(totalPooledStroops, 1)} XLM
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-text-muted">Guard Ceiling</dt>
+                <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
+                  ≤ {GUARD_PARAMS.maxDeviationBps} bps · Q≥{GUARD_PARAMS.minQuorum}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-mono text-text-secondary">
+                XLM Quorum:{" "}
+                <strong
+                  className={
+                    xlmSnap?.healthy ? "text-success-text" : "text-danger-text"
+                  }
+                >
+                  {xlmSnap
+                    ? xlmSnap.healthy
+                      ? `2/2 Healthy (${xlmSnap.spreadBps} bps)`
+                      : `Tripped (#${xlmSnap.errorCode})`
+                    : "Checking…"}
+                </strong>
+              </span>
+              {xlmSnap && !xlmSnap.healthy && xlmSnap.errorCode === 4 ? (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void onQuickSyncXlm()}
+                  className="font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid disabled:opacity-50"
+                >
+                  {busyAction === "sync" ? "Syncing…" : "1-Click Sync Feed →"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate("proofs")}
+                  className="font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
+                >
+                  Audit 5 Contract IDs &amp; TX Proofs →
+                </button>
+              )}
             </div>
-            <div>
-              <dt className="text-xs text-text-muted">On-Chain Markets</dt>
-              <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
-                {markets.length} ({openCount} open · {settledCount} final)
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-text-muted">Escrowed Volume</dt>
-              <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
-                {formatXlm(totalPooledStroops, 1)} XLM
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-text-muted">Guard Ceiling</dt>
-              <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
-                ≤ {GUARD_PARAMS.maxDeviationBps} bps · Q≥{GUARD_PARAMS.minQuorum}
-              </dd>
-            </div>
-          </dl>
+          </div>
         </div>
 
-        {/* Right 5 Cols: Where OrbitGuard Sits in the Stellar Stack */}
-        <aside className="surface-card flex flex-col justify-between rounded-2xl p-6 lg:col-span-5">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold leading-[1.25] tracking-[-0.01em] text-text-primary">
-                Where OrbitGuard sits on Stellar
-              </h2>
-              <Layers
-                size={18}
-                strokeWidth={1.75}
-                absoluteStrokeWidth
-                className="text-accent-solid"
-              />
-            </div>
-            <p className="mt-1 text-xs leading-[1.5] text-text-secondary">
-              A composable risk-guarded settlement layer sitting between SEP-40
-              oracles and SEP-41 liquidity.
-            </p>
-
-            {/* 3-Layer Vertical Stack Flow */}
-            <div className="mt-5 space-y-2.5">
-              {/* Layer 1: Feeds */}
-              <div className="rounded-xl border border-border-subtle bg-bg-sunken p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-text-primary">
-                    1. Dual SEP-40 Price Feeds
-                  </span>
-                  <span className="font-mono text-[11px] text-text-muted">
-                    Input Layer
-                  </span>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px]">
-                  <div className="rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-1.5">
-                    <div className="font-semibold text-text-primary">
-                      Reflector External
-                    </div>
-                    <div className="text-text-muted">
-                      {truncateAddress(CONTRACTS.reflectorOracle, 5, 4)} · 14 dec
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-1.5">
-                    <div className="font-semibold text-text-primary">
-                      Secondary Ed25519
-                    </div>
-                    <div className="text-text-muted">
-                      {truncateAddress(CONTRACTS.secondaryOracle, 5, 4)} · 8 dec
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-center text-text-muted">
-                <ArrowDown size={15} strokeWidth={2} absoluteStrokeWidth />
-              </div>
-
-              {/* Layer 2: Oracle Guard */}
-              <div className="rounded-xl border border-accent-border bg-accent-subtle p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-text">
-                    <ShieldCheck size={14} strokeWidth={2} absoluteStrokeWidth />
-                    <span>2. oracle-guard Circuit Breaker</span>
-                  </span>
-                  <span className="font-mono text-[11px] text-accent-text">
-                    {truncateAddress(CONTRACTS.oracleGuard, 5, 4)}
-                  </span>
-                </div>
-                <p className="mt-1.5 text-xs leading-[1.45] text-text-secondary">
-                  Normalizes all feeds to <code className="font-mono">10⁸</code>{" "}
-                  and enforces 4 invariants: positive price, quorum ≥ 2 fresh
-                  (≤900s), cross-feed spread ≤ 200 bps, jump ≤ 10%.
-                </p>
-              </div>
-
-              <div className="flex justify-center text-text-muted">
-                <ArrowDown size={15} strokeWidth={2} absoluteStrokeWidth />
-              </div>
-
-              {/* Layer 3: Prediction Market */}
-              <div className="rounded-xl border border-success-border bg-success-subtle p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-text">
-                    <Lock size={14} strokeWidth={2} absoluteStrokeWidth />
-                    <span>3. prediction-market (XLM SAC)</span>
-                  </span>
-                  <span className="font-mono text-[11px] text-success-text">
-                    {truncateAddress(CONTRACTS.predictionMarket, 5, 4)}
-                  </span>
-                </div>
-                <p className="mt-1.5 text-xs leading-[1.45] text-text-secondary">
-                  Pre-bet oracle gate, zero-LP-risk pari-mutuel pools, 1-sided
-                  100% auto-refund, permissionless settlement, and 900s
-                  emergency escape hatch.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Live Guard Quick Action inside Stack Card */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-separator pt-3.5 text-xs">
-            <span className="font-mono text-text-secondary">
-              XLM Quorum:{" "}
-              <strong
-                className={
-                  xlmSnap?.healthy ? "text-success-text" : "text-danger-text"
-                }
-              >
-                {xlmSnap
-                  ? xlmSnap.healthy
-                    ? `2/2 Healthy (${xlmSnap.spreadBps} bps)`
-                    : `Tripped (#${xlmSnap.errorCode})`
-                  : "Checking…"}
-              </strong>
+        {/* Right 6 Cols: Live Interactive ±200 bps Oracle Corridor Instrument */}
+        <div className="flex flex-col gap-3 lg:col-span-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <span className="font-mono text-xs font-semibold uppercase tracking-[0.05em] text-text-muted">
+              Live On-Chain Instrument · Try &ldquo;Preview +15% Attack&rdquo;
             </span>
-            {xlmSnap && !xlmSnap.healthy && xlmSnap.errorCode === 4 ? (
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void onQuickSyncXlm()}
-                className="font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid disabled:opacity-50"
-              >
-                {busyAction === "sync" ? "Syncing…" : "1-Click Sync Feed →"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onNavigate("proofs")}
-                className="font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
-              >
-                Inspect 5 Contract IDs →
-              </button>
-            )}
+            <div className="inline-flex rounded-lg border border-border-subtle bg-bg-sunken p-0.5">
+              {SUPPORTED_ASSETS.map((sym) => {
+                const active = sym === heroAsset;
+                return (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => setHeroAsset(sym)}
+                    className={`pressable rounded-md px-2.5 py-1 font-mono text-xs font-semibold ${
+                      active
+                        ? "bg-bg-surface text-text-primary shadow-[var(--shadow-border)]"
+                        : "text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    {sym}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </aside>
+
+          <MarketOracleChart
+            asset={heroAsset}
+            history={heroHistory}
+            snapshot={heroSnap}
+            secondaryMeta={heroMeta}
+            loading={loadingChain}
+            compact
+            onOpenChaosLab={onOpenChaosLabForAsset}
+          />
+        </div>
       </section>
 
       {/* Interactive 60-Second Judge Path */}
@@ -342,8 +307,8 @@ export function OverviewView({
             </h2>
             <p className="mt-1 max-w-[65ch] text-sm text-text-secondary">
               Every action below executes real transactions on Stellar Protocol
-              30 Testnet — no Freighter setup required when using the ephemeral
-              Judge Wallet.
+              30 Testnet — zero Freighter setup required when using the
+              ephemeral Judge Wallet.
             </p>
           </div>
           {!walletConnected ? (
@@ -368,29 +333,29 @@ export function OverviewView({
           {[
             {
               step: "Step 1",
-              title: "Inspect live corridor chart",
-              body: "View 21 on-chain Reflector SEP-40 price records wrapped in our ±200 bps safety corridor and toggle What-If +15% Attack.",
+              title: "Inspect live dual-feed quorum",
+              body: "View 21 on-chain Reflector SEP-40 records vs our independent 3-exchange Ed25519 feed inside the ±200 bps corridor.",
               action: "Open Markets",
               tab: "markets" as WorkspaceTab,
             },
             {
               step: "Step 2",
-              title: "Deploy & stake in Native XLM",
-              body: "Restore 2/2 quorum if stale, deploy a 3-minute Demo Market, and stake real Testnet XLM on YES and NO.",
+              title: "Trade or deploy 60s Express",
+              body: "Bet directly on funded XLM/ETH/BTC pools or launch a 60s Express binary option for an instant end-to-end lifecycle.",
               action: "Trade or Create",
               tab: "markets" as WorkspaceTab,
             },
             {
               step: "Step 3",
-              title: "Trigger a real +15% spoof",
-              body: "Inject a +15% manipulation into secondary-oracle and watch Soroban revert get_guarded_price (#5) and settle (#15).",
+              title: "Run 1-click guided attack proof",
+              body: "Inject a real +15% spoof on-chain and verify Soroban rejects BOTH oracle-guard (#5) and prediction-market (#15) live.",
               action: "Open Chaos Lab",
               tab: "chaos" as WorkspaceTab,
             },
             {
               step: "Step 4",
-              title: "Clear, settle & verify proofs",
-              body: "Clear the override, settle cleanly at the guarded median, claim XLM payout, and audit every TX on stellar.expert.",
+              title: "Verify proofs & Rust SDK",
+              body: "Audit every confirmed Testnet transaction on stellar.expert and copy the 6-line oracle-guard Rust integration snippet.",
               action: "Audit Proofs",
               tab: "proofs" as WorkspaceTab,
             },
@@ -432,7 +397,8 @@ export function OverviewView({
             </h2>
             <p className="mt-1 max-w-[65ch] text-sm text-text-secondary">
               Every failure mode below is enforced directly in Soroban Rust
-              smart contracts — not in off-chain frontend checks.
+              smart contracts (verified by 26 unit &amp; security tests) — never
+              off-chain frontend checks.
             </p>
           </div>
           <button
@@ -440,7 +406,7 @@ export function OverviewView({
             onClick={() => onNavigate("docs")}
             className="text-xs font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
           >
-            Read full Whitepaper &amp; continuity plan →
+            Read full Whitepaper, SDK &amp; roadmap →
           </button>
         </div>
 
@@ -450,7 +416,7 @@ export function OverviewView({
               <tr className="border-b border-separator text-xs font-semibold uppercase tracking-[0.05em] text-text-muted">
                 <th className="py-2.5 pr-4">Risk Dimension</th>
                 <th className="py-2.5 pr-4">Typical Single-Oracle Market</th>
-                <th className="py-2.5">OrbitGuard (Stellar Protocol 30)</th>
+                <th className="py-2.5">OrbitGuard V2 (Stellar Protocol 30)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-separator">

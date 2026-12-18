@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowDownRight,
@@ -11,20 +11,24 @@ import {
 } from "lucide-react";
 import { GUARD_PARAMS, type SupportedAsset } from "@/lib/contracts";
 import { formatPrice8 } from "@/lib/format";
-import type {
-  GuardSnapshot,
-  HistoricalPricePoint,
-  MarketRecord,
-  SecondaryOracleMeta,
+import {
+  type GuardSnapshot,
+  type HistoricalPricePoint,
+  type MarketRecord,
+  type SecondaryOracleMeta,
+  getReflectorReading,
+  getSecondaryReading,
 } from "@/lib/soroban";
 
 interface MarketOracleChartProps {
-  market: MarketRecord;
+  asset: SupportedAsset;
+  market?: MarketRecord | null;
   history: HistoricalPricePoint[];
   snapshot: GuardSnapshot | null;
   secondaryMeta: SecondaryOracleMeta | null;
   loading?: boolean;
-  onOpenChaosLab: (asset: SupportedAsset) => void;
+  compact?: boolean;
+  onOpenChaosLab?: (asset: SupportedAsset) => void;
 }
 
 function price8ToFloat(p: bigint): number {
@@ -40,27 +44,32 @@ function formatShortTimeUtc(unixSecs: number): string {
 
 function formatAxisPrice(val: number, asset: string): string {
   if (asset === "XLM") return `$${val.toFixed(4)}`;
-  if (val >= 1000) return `$${val.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  if (val >= 1000)
+    return `$${val.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   return `$${val.toFixed(2)}`;
 }
 
 export function MarketOracleChart({
-  market,
+  asset,
+  market = null,
   history,
   snapshot,
   secondaryMeta,
   loading,
+  compact = false,
   onOpenChaosLab,
 }: MarketOracleChartProps) {
   const [previewSpoof, setPreviewSpoof] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const asset = (market.asset === "BTC" || market.asset === "ETH"
-    ? market.asset
-    : "XLM") as SupportedAsset;
+  // Reset interactive what-if toggle & hover when switching market or asset
+  useEffect(() => {
+    setPreviewSpoof(false);
+    setHoverIdx(null);
+  }, [asset, market?.id]);
 
-  const reflectorReading = snapshot?.readings[0] ?? null;
-  const secondaryReading = snapshot?.readings[1] ?? null;
+  const reflectorReading = getReflectorReading(snapshot);
+  const secondaryReading = getSecondaryReading(snapshot);
 
   // Build chronological series strictly from live on-chain Reflector SEP-40 history
   const points = useMemo(() => {
@@ -89,7 +98,7 @@ export function MarketOracleChart({
   }, [history, reflectorReading]);
 
   const latestPoint = points[points.length - 1] ?? null;
-  const strikeVal = price8ToFloat(market.strikePrice);
+  const strikeVal = market ? price8ToFloat(market.strikePrice) : 0;
   const latestSpotVal =
     latestPoint?.price ??
     (reflectorReading ? price8ToFloat(reflectorReading.normalizedPrice) : 0);
@@ -102,6 +111,9 @@ export function MarketOracleChart({
 
   const isLiveDeviationFault = Boolean(
     snapshot && !snapshot.healthy && snapshot.errorCode === 5
+  );
+  const isLiveJumpFault = Boolean(
+    snapshot && !snapshot.healthy && snapshot.errorCode === 6
   );
   const effectiveSpoofActive = isLiveDeviationFault || previewSpoof;
   const displayedSecondaryVal = isLiveDeviationFault
@@ -118,17 +130,19 @@ export function MarketOracleChart({
   }, [latestSpotVal, displayedSecondaryVal]);
 
   const deltaFromStrikePct =
-    strikeVal > 0 && latestSpotVal > 0
+    market && strikeVal > 0 && latestSpotVal > 0
       ? ((latestSpotVal - strikeVal) / strikeVal) * 100
       : 0;
 
-  const yesLeading = market.isAbove
-    ? latestSpotVal >= strikeVal
-    : latestSpotVal < strikeVal;
+  const yesLeading = market
+    ? market.isAbove
+      ? latestSpotVal >= strikeVal
+      : latestSpotVal < strikeVal
+    : true;
 
-  // SVG coordinate layout (viewBox 680 x 260)
+  // SVG coordinate layout
   const W = 680;
-  const H = 260;
+  const H = compact ? 235 : 260;
   const PAD = { top: 20, right: 82, bottom: 32, left: 16 };
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
@@ -164,28 +178,27 @@ export function MarketOracleChart({
       maxV = Math.max(maxV, displayedSecondaryVal);
     }
 
-    // Include strike line in Y-range if within +/-25% of spot so price curve never squashes flat
-    const strikeRatio =
-      latestSpotVal > 0 ? Math.abs(strikeVal - latestSpotVal) / latestSpotVal : 1;
     let inRange = false;
     let note: string | null = null;
 
-    if (strikeVal > 0 && strikeRatio <= 0.25) {
-      minV = Math.min(minV, strikeVal);
-      maxV = Math.max(maxV, strikeVal);
-      inRange = true;
-    } else if (strikeVal > 0) {
-      const pctDiff = ((strikeVal - latestSpotVal) / latestSpotVal) * 100;
-      note =
-        pctDiff > 0
-          ? `Strike ${formatPrice8(market.strikePrice, asset)} (+${pctDiff.toFixed(1)}% above range)`
-          : `Strike ${formatPrice8(market.strikePrice, asset)} (${pctDiff.toFixed(1)}% below range)`;
+    if (market && strikeVal > 0 && latestSpotVal > 0) {
+      const strikeRatio = Math.abs(strikeVal - latestSpotVal) / latestSpotVal;
+      if (strikeRatio <= 0.25) {
+        minV = Math.min(minV, strikeVal);
+        maxV = Math.max(maxV, strikeVal);
+        inRange = true;
+      } else {
+        const pctDiff = ((strikeVal - latestSpotVal) / latestSpotVal) * 100;
+        note =
+          pctDiff > 0
+            ? `Strike ${formatPrice8(market.strikePrice, asset)} (+${pctDiff.toFixed(1)}% above range)`
+            : `Strike ${formatPrice8(market.strikePrice, asset)} (${pctDiff.toFixed(1)}% below range)`;
+      }
     }
 
-    // Also include settled price if finalized
-    if (market.settlementPrice > 0n) {
+    if (market && market.settlementPrice > 0n && latestSpotVal > 0) {
       const sp = price8ToFloat(market.settlementPrice);
-      if (Math.abs(sp - latestSpotVal) / (latestSpotVal || 1) <= 0.25) {
+      if (Math.abs(sp - latestSpotVal) / latestSpotVal <= 0.25) {
         minV = Math.min(minV, sp);
         maxV = Math.max(maxV, sp);
       }
@@ -206,7 +219,7 @@ export function MarketOracleChart({
       yTicks: ticks,
       corridorFactor: cf,
     };
-  }, [points, displayedSecondaryVal, strikeVal, latestSpotVal, market.strikePrice, market.settlementPrice, asset]);
+  }, [points, displayedSecondaryVal, strikeVal, latestSpotVal, market, asset]);
 
   const toX = (idx: number) => {
     if (points.length <= 1) return PAD.left + plotW * 0.5;
@@ -217,18 +230,21 @@ export function MarketOracleChart({
     return PAD.top + plotH - ((val - yMin) / denom) * plotH;
   };
 
-  // Build SVG paths
   const linePath = useMemo(() => {
     if (points.length === 0) return "";
     return points
-      .map((p, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.price).toFixed(1)}`)
+      .map(
+        (p, i) =>
+          `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.price).toFixed(1)}`
+      )
       .join(" ");
   }, [points, yMin, yMax]);
 
   const corridorPolygon = useMemo(() => {
     if (points.length === 0) return "";
     const upper = points.map(
-      (p, i) => `${toX(i).toFixed(1)},${toY(p.price * (1 + corridorFactor)).toFixed(1)}`
+      (p, i) =>
+        `${toX(i).toFixed(1)},${toY(p.price * (1 + corridorFactor)).toFixed(1)}`
     );
     const lower = [...points]
       .reverse()
@@ -265,25 +281,47 @@ export function MarketOracleChart({
     hoverIdx !== null && points[hoverIdx] ? hoverIdx : points.length - 1;
 
   const lastX = points.length > 0 ? toX(points.length - 1) : PAD.left;
-  const lastReflectorY = latestSpotVal > 0 ? toY(latestSpotVal) : PAD.top + plotH / 2;
+  const lastReflectorY =
+    latestSpotVal > 0 ? toY(latestSpotVal) : PAD.top + plotH / 2;
   const secondaryX = Math.min(PAD.left + plotW - 4, lastX + 12);
-  const secondaryY = displayedSecondaryVal > 0 ? toY(displayedSecondaryVal) : lastReflectorY;
+  const secondaryY =
+    displayedSecondaryVal > 0 ? toY(displayedSecondaryVal) : lastReflectorY;
   const strikeY = strikeInRange ? toY(strikeVal) : null;
 
   const isBreach = displayedSpreadBps > GUARD_PARAMS.maxDeviationBps;
+  const breachSign = displayedSecondaryVal >= latestSpotVal ? "+" : "−";
+  const breachLabel = `${
+    previewSpoof && !isLiveDeviationFault ? "PREVIEW: " : ""
+  }BREACH ${breachSign}${displayedSpreadBps}bps (#15)`;
+  const breachBadgeW = Math.max(166, Math.round(breachLabel.length * 6.45) + 18);
+  const breachBadgeX = Math.max(
+    PAD.left + 6,
+    Math.min(PAD.left + plotW - breachBadgeW - 6, secondaryX - breachBadgeW - 10)
+  );
+  const breachBadgeY = Math.max(
+    PAD.top + 4,
+    Math.min(PAD.top + plotH - 26, secondaryY - 11)
+  );
 
   function handlePointerMove(e: React.PointerEvent<SVGSVGElement>) {
     if (points.length === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = ((e.clientX - rect.left) / rect.width) * W;
-    const norm = Math.max(0, Math.min(1, (relX - PAD.left) / Math.max(1, plotW - 18)));
+    const norm = Math.max(
+      0,
+      Math.min(1, (relX - PAD.left) / Math.max(1, plotW - 18))
+    );
     const idx = Math.round(norm * (points.length - 1));
     setHoverIdx(idx);
   }
 
   return (
     <section
-      aria-label={`Live on-chain oracle corridor chart for Market #${market.id}`}
+      aria-label={
+        market
+          ? `Live on-chain oracle corridor chart for Market #${market.id}`
+          : `Live on-chain ${asset}/USD oracle corridor chart`
+      }
       className="surface-card rounded-2xl p-4 sm:p-5"
     >
       {/* Header Row */}
@@ -291,7 +329,7 @@ export function MarketOracleChart({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold leading-[1.25] tracking-[-0.01em] text-text-primary">
-              {asset}/USD Oracle Corridor &amp; Strike Telemetry
+              {asset}/USD Oracle Corridor{market ? " & Strike Telemetry" : ""}
             </h2>
             <span className="rounded-md bg-bg-sunken px-2 py-0.5 font-mono text-[11px] font-medium text-text-muted">
               On-Chain SEP-40 ({points.length}×5m)
@@ -300,7 +338,10 @@ export function MarketOracleChart({
           <p className="mt-0.5 text-xs text-text-secondary">
             Live Reflector history wrapped in OrbitGuard’s{" "}
             <strong className="font-mono text-text-primary">±200 bps</strong>{" "}
-            circuit-breaker envelope vs Market #{market.id} strike.
+            circuit-breaker envelope
+            {market
+              ? ` vs Market #${market.id} strike.`
+              : " against our independent Ed25519 feed."}
           </p>
         </div>
 
@@ -334,10 +375,16 @@ export function MarketOracleChart({
       </div>
 
       {/* Live Readout Strip */}
-      <div className="mt-3.5 grid grid-cols-2 gap-2.5 rounded-xl border border-border-subtle bg-bg-sunken p-3 sm:grid-cols-4">
+      <div
+        className={`mt-3.5 grid grid-cols-2 gap-2.5 rounded-xl border border-border-subtle bg-bg-sunken p-3 ${
+          market ? "sm:grid-cols-4" : "sm:grid-cols-3"
+        }`}
+      >
         <div>
           <div className="text-[11px] font-medium text-text-muted">
-            {hoverIdx !== null ? `Reflector (${formatShortTimeUtc(activePoint?.timestamp ?? 0)} UTC)` : "Reflector Spot"}
+            {hoverIdx !== null
+              ? `Reflector (${formatShortTimeUtc(activePoint?.timestamp ?? 0)} UTC)`
+              : "Reflector Spot"}
           </div>
           <div className="mt-0.5 font-mono text-sm font-semibold text-text-primary tabular">
             {activePoint ? formatPrice8(activePoint.price8, asset) : "—"}
@@ -353,26 +400,28 @@ export function MarketOracleChart({
               : "—"}
           </div>
         </div>
-        <div>
-          <div className="text-[11px] font-medium text-text-muted">
-            Vs Market #{market.id} Strike
+        {market ? (
+          <div>
+            <div className="text-[11px] font-medium text-text-muted">
+              Vs Market #{market.id} Strike
+            </div>
+            <div
+              className={`mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-semibold tabular ${
+                yesLeading ? "text-success-text" : "text-danger-text"
+              }`}
+            >
+              {deltaFromStrikePct >= 0 ? (
+                <ArrowUpRight size={13} strokeWidth={2} absoluteStrokeWidth />
+              ) : (
+                <ArrowDownRight size={13} strokeWidth={2} absoluteStrokeWidth />
+              )}
+              <span>
+                {deltaFromStrikePct >= 0 ? "+" : ""}
+                {deltaFromStrikePct.toFixed(2)}% ({yesLeading ? "YES" : "NO"} ITM)
+              </span>
+            </div>
           </div>
-          <div
-            className={`mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-semibold tabular ${
-              yesLeading ? "text-success-text" : "text-danger-text"
-            }`}
-          >
-            {deltaFromStrikePct >= 0 ? (
-              <ArrowUpRight size={13} strokeWidth={2} absoluteStrokeWidth />
-            ) : (
-              <ArrowDownRight size={13} strokeWidth={2} absoluteStrokeWidth />
-            )}
-            <span>
-              {deltaFromStrikePct >= 0 ? "+" : ""}
-              {deltaFromStrikePct.toFixed(2)}% ({yesLeading ? "YES" : "NO"} ITM)
-            </span>
-          </div>
-        </div>
+        ) : null}
         <div>
           <div className="text-[11px] font-medium text-text-muted">
             {previewSpoof && !isLiveDeviationFault
@@ -381,7 +430,7 @@ export function MarketOracleChart({
           </div>
           <div
             className={`mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-semibold tabular ${
-              isBreach
+              isBreach || isLiveJumpFault
                 ? "text-danger-text"
                 : snapshot?.healthy
                   ? "text-success-text"
@@ -391,7 +440,15 @@ export function MarketOracleChart({
             {isBreach ? (
               <>
                 <ShieldAlert size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>{displayedSpreadBps} bps · BLOCKED</span>
+                <span>
+                  {breachSign}
+                  {displayedSpreadBps} bps · BLOCKED
+                </span>
+              </>
+            ) : isLiveJumpFault ? (
+              <>
+                <ShieldAlert size={13} strokeWidth={2} absoluteStrokeWidth />
+                <span>Jump Guard (#16)</span>
               </>
             ) : snapshot?.healthy ? (
               <>
@@ -411,7 +468,7 @@ export function MarketOracleChart({
       {/* Responsive Interactive SVG Plot */}
       <div className="relative mt-3.5 overflow-hidden rounded-xl border border-border-subtle bg-bg-sunken">
         {points.length === 0 ? (
-          <div className="flex h-[240px] items-center justify-center text-xs text-text-muted">
+          <div className="flex h-[220px] items-center justify-center text-xs text-text-muted">
             {loading
               ? `Loading live ${asset}/USD SEP-40 history from Stellar Protocol 30…`
               : `No on-chain Reflector history records available for ${asset}.`}
@@ -421,26 +478,34 @@ export function MarketOracleChart({
             viewBox={`0 0 ${W} ${H}`}
             className="block h-auto w-full select-none touch-none"
             role="img"
-            aria-label={`${asset} USD price chart with plus/minus 200 basis points circuit-breaker corridor and Market #${market.id} strike line`}
+            aria-label={`${asset} USD price chart with plus/minus 200 basis points circuit-breaker corridor`}
             onPointerMove={handlePointerMove}
             onPointerLeave={() => setHoverIdx(null)}
           >
             {/* Win/Loss Zone subtle background tint when Strike is inside Y-axis range */}
-            {strikeY !== null ? (
+            {market && strikeY !== null ? (
               <>
                 <rect
                   x={PAD.left}
                   y={PAD.top}
                   width={plotW}
                   height={Math.max(0, strikeY - PAD.top)}
-                  fill={market.isAbove ? "var(--chart-yes-fill)" : "var(--chart-no-fill)"}
+                  fill={
+                    market.isAbove
+                      ? "var(--chart-yes-fill)"
+                      : "var(--chart-no-fill)"
+                  }
                 />
                 <rect
                   x={PAD.left}
                   y={strikeY}
                   width={plotW}
                   height={Math.max(0, PAD.top + plotH - strikeY)}
-                  fill={market.isAbove ? "var(--chart-no-fill)" : "var(--chart-yes-fill)"}
+                  fill={
+                    market.isAbove
+                      ? "var(--chart-no-fill)"
+                      : "var(--chart-yes-fill)"
+                  }
                 />
               </>
             ) : null}
@@ -493,7 +558,7 @@ export function MarketOracleChart({
             />
 
             {/* Market Strike Threshold Line */}
-            {strikeY !== null ? (
+            {market && strikeY !== null ? (
               <g>
                 <line
                   x1={PAD.left}
@@ -511,7 +576,7 @@ export function MarketOracleChart({
                 <rect
                   x={PAD.left + 6}
                   y={Math.max(PAD.top + 2, strikeY - 19)}
-                  width={136}
+                  width={148}
                   height={16}
                   rx={4}
                   fill="var(--color-bg-surface)"
@@ -603,23 +668,23 @@ export function MarketOracleChart({
                 {isBreach ? (
                   <g>
                     <rect
-                      x={Math.max(PAD.left + 8, secondaryX - 188)}
-                      y={Math.max(PAD.top + 4, secondaryY - 12)}
-                      width={178}
+                      x={breachBadgeX}
+                      y={breachBadgeY}
+                      width={breachBadgeW}
                       height={22}
                       rx={5}
                       fill="var(--color-danger-solid)"
                     />
                     <text
-                      x={Math.max(PAD.left + 16, secondaryX - 180)}
-                      y={Math.max(PAD.top + 18, secondaryY + 2)}
+                      x={breachBadgeX + breachBadgeW / 2}
+                      y={breachBadgeY + 14.5}
+                      textAnchor="middle"
                       fill="var(--color-text-on-accent)"
                       fontSize={10}
                       fontWeight={600}
                       fontFamily="var(--font-mono)"
                     >
-                      {previewSpoof && !isLiveDeviationFault ? "PREVIEW: " : ""}
-                      BREACH +{displayedSpreadBps}bps (#15)
+                      {breachLabel}
                     </text>
                   </g>
                 ) : null}
@@ -691,7 +756,7 @@ export function MarketOracleChart({
               {strikePositionNote}
             </span>
           ) : null}
-          {effectiveSpoofActive ? (
+          {effectiveSpoofActive && onOpenChaosLab ? (
             <button
               type="button"
               onClick={() => onOpenChaosLab(asset)}

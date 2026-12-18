@@ -2,6 +2,7 @@ import {
   Account,
   Address,
   Contract,
+  Operation,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -16,9 +17,10 @@ import {
 } from "./contracts";
 
 const READ_SOURCE =
-  "GACXIGOWFV33KTOC2JKISTNFL4MYH2RHIWORFK3O2YM6NRJAF4AZVU5M";
+  "GAGDCPK6EX6J2FECUWTTFP2NXTMA4IGBWJU5ORDLYUQJKE5HI6XNGRWO";
 
 let cachedServer: rpc.Server | null = null;
+let cachedReflectorDecimals: number | null = null;
 
 export function getRpcServer(): rpc.Server {
   if (!cachedServer) {
@@ -101,6 +103,28 @@ export interface TxResult {
   returnValue?: unknown;
 }
 
+export function getReflectorReading(
+  snapshot: GuardSnapshot | null | undefined
+): FeedReading | null {
+  if (!snapshot) return null;
+  return (
+    snapshot.readings.find((r) => r.feed === CONTRACTS.reflectorOracle) ??
+    snapshot.readings[0] ??
+    null
+  );
+}
+
+export function getSecondaryReading(
+  snapshot: GuardSnapshot | null | undefined
+): FeedReading | null {
+  if (!snapshot) return null;
+  return (
+    snapshot.readings.find((r) => r.feed === CONTRACTS.secondaryOracle) ??
+    snapshot.readings[1] ??
+    null
+  );
+}
+
 function toBigInt(val: unknown): bigint {
   if (typeof val === "bigint") return val;
   if (typeof val === "number") return BigInt(Math.trunc(val));
@@ -134,10 +158,11 @@ function labelForFeed(addr: string): string {
 async function simulateRead(
   contractId: string,
   method: string,
-  args: xdr.ScVal[]
+  args: xdr.ScVal[],
+  sourcePubkey = READ_SOURCE
 ): Promise<unknown> {
   const server = getRpcServer();
-  const source = new Account(READ_SOURCE, "0");
+  const source = new Account(sourcePubkey, "0");
   const contract = new Contract(contractId);
   const tx = new TransactionBuilder(source, {
     fee: "100",
@@ -228,6 +253,29 @@ export async function getSecondaryOracleMeta(
   };
 }
 
+async function getReflectorDecimals(): Promise<number> {
+  if (cachedReflectorDecimals !== null) return cachedReflectorDecimals;
+  try {
+    const raw = await simulateRead(CONTRACTS.reflectorOracle, "decimals", []);
+    const dec = toNumber(raw);
+    if (dec >= 0 && dec <= 30) {
+      cachedReflectorDecimals = dec;
+      return dec;
+    }
+  } catch {
+    // Fall back to canonical Reflector external oracle decimals (14)
+  }
+  return 14;
+}
+
+function scaleTo8Decimals(rawPrice: bigint, decimals: number): bigint {
+  if (decimals === 8) return rawPrice;
+  if (decimals > 8) {
+    return rawPrice / 10n ** BigInt(decimals - 8);
+  }
+  return rawPrice * 10n ** BigInt(8 - decimals);
+}
+
 export async function getReflectorPriceHistory(
   asset: SupportedAsset,
   maxRecords = 20
@@ -237,7 +285,7 @@ export async function getReflectorPriceHistory(
     nativeToScVal(asset, { type: "symbol" }),
   ]);
 
-  // Reflector Testnet external oracle natively reports 14 decimals -> normalize to 8 decimals (divide by 10^6)
+  const decimals = await getReflectorDecimals();
   const recordAttempts = [maxRecords, 12, 6];
   for (const count of recordAttempts) {
     try {
@@ -252,8 +300,7 @@ export async function getReflectorPriceHistory(
         const rawPrice = toBigInt(item?.price);
         const ts = toNumber(item?.timestamp);
         if (rawPrice <= 0n || ts <= 0) continue;
-        // Reflector external oracle is 14 decimals -> scale down by 10^6 to 10^8
-        const normalized8 = rawPrice / 1_000_000n;
+        const normalized8 = scaleTo8Decimals(rawPrice, decimals);
         if (normalized8 > 0n) {
           byTs.set(ts, normalized8);
         }
@@ -283,7 +330,7 @@ export async function listRecentMarkets(limit = 20): Promise<MarketRecord[]> {
   return raw.map((m) => ({
     id: toNumber(m.id),
     creator: String(m.creator ?? ""),
-    asset: String(m.asset ?? "XLM"),
+    asset: String(m.asset ?? ""),
     strikePrice: toBigInt(m.strike_price),
     isAbove: Boolean(m.is_above),
     lockTime: toNumber(m.lock_time),
@@ -386,45 +433,55 @@ export async function simulateGuardedPrice(asset: SupportedAsset): Promise<
   }
 }
 
-async function submitContractCall(
-  wallet: WalletSigner,
-  contractId: string,
-  method: string,
-  args: xdr.ScVal[]
-): Promise<TxResult> {
-  const server = getRpcServer();
-  const account = await server.getAccount(wallet.publicKey);
-  const contract = new Contract(contractId);
-
-  const built = new TransactionBuilder(account, {
-    fee: "100000",
-    networkPassphrase: STELLAR_CONFIG.networkPassphrase,
-  })
-    .addOperation(contract.call(method, ...args))
-    .setTimeout(60)
-    .build();
-
-  const sim = await server.simulateTransaction(built);
-  if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(sim.error);
-  }
-
-  const prepared = rpc.assembleTransaction(built, sim).build();
-  const signedXdr = await wallet.signTransaction(prepared.toXDR());
-  const signedTx = TransactionBuilder.fromXDR(
-    signedXdr,
-    STELLAR_CONFIG.networkPassphrase
-  );
-
-  const sendRes = await server.sendTransaction(signedTx);
-  if (sendRes.status === "ERROR") {
-    throw new Error(
-      `Transaction rejected by RPC: ${JSON.stringify(sendRes.errorResult ?? sendRes)}`
+export async function simulateMarketBetGuard(
+  marketId: number,
+  callerPubkey?: string
+): Promise<
+  | {
+      ok: true;
+      marketId: number;
+    }
+  | {
+      ok: false;
+      marketId: number;
+      code?: number;
+      name?: string;
+      friendly: string;
+      raw: string;
+    }
+> {
+  const actor = callerPubkey || READ_SOURCE;
+  try {
+    await simulateRead(
+      CONTRACTS.predictionMarket,
+      "place_bet",
+      [
+        new Address(actor).toScVal(),
+        nativeToScVal(BigInt(marketId), { type: "u64" }),
+        encodeSideEnum("Yes"),
+        nativeToScVal(10_000_000n, { type: "i128" }),
+      ],
+      actor
     );
+    return { ok: true, marketId };
+  } catch (err) {
+    const decoded = decodeContractError(err, "market");
+    return {
+      ok: false,
+      marketId,
+      code: decoded.code,
+      name: decoded.name,
+      friendly: decoded.friendly,
+      raw: decoded.raw,
+    };
   }
+}
 
-  const txHash = sendRes.hash;
-  for (let attempt = 0; attempt < 25; attempt++) {
+async function waitForTxConfirmation(
+  server: rpc.Server,
+  txHash: string
+): Promise<TxResult> {
+  for (let attempt = 0; attempt < 30; attempt++) {
     const status = await server.getTransaction(txHash);
     if (status.status === "SUCCESS") {
       const returnValue = status.returnValue
@@ -437,8 +494,75 @@ async function submitContractCall(
     }
     await new Promise((resolve) => setTimeout(resolve, 1200));
   }
+  throw new Error(
+    `Transaction ${txHash.slice(0, 12)}… did not confirm within 36s. Verify on stellar.expert before retrying.`
+  );
+}
 
-  return { hash: txHash };
+async function sendSignedTx(
+  server: rpc.Server,
+  wallet: WalletSigner,
+  preparedTx: ReturnType<TransactionBuilder["build"]>
+): Promise<TxResult> {
+  const signedXdr = await wallet.signTransaction(preparedTx.toXDR());
+  const signedTx = TransactionBuilder.fromXDR(
+    signedXdr,
+    STELLAR_CONFIG.networkPassphrase
+  );
+
+  const sendRes = await server.sendTransaction(signedTx);
+  if (sendRes.status !== "PENDING") {
+    throw new Error(
+      `RPC rejected transaction (${sendRes.status}): ${JSON.stringify(sendRes.errorResult ?? sendRes)}`
+    );
+  }
+  return waitForTxConfirmation(server, sendRes.hash);
+}
+
+async function submitContractCall(
+  wallet: WalletSigner,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[]
+): Promise<TxResult> {
+  const server = getRpcServer();
+  const contract = new Contract(contractId);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const account = await server.getAccount(wallet.publicKey);
+    const built = new TransactionBuilder(account, {
+      fee: "150000",
+      networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+    })
+      .addOperation(contract.call(method, ...args))
+      .setTimeout(180)
+      .build();
+
+    const sim = await server.simulateTransaction(built);
+    if (rpc.Api.isSimulationError(sim)) {
+      throw new Error(sim.error);
+    }
+
+    // Automatically restore any archived Soroban footprint entries before re-simulating
+    if (rpc.Api.isSimulationRestore(sim) && attempt === 0) {
+      const restoreAcc = await server.getAccount(wallet.publicKey);
+      const restoreTx = new TransactionBuilder(restoreAcc, {
+        fee: "150000",
+        networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+      })
+        .setSorobanData(sim.restorePreamble.transactionData.build())
+        .addOperation(Operation.restoreFootprint({}))
+        .setTimeout(180)
+        .build();
+      await sendSignedTx(server, wallet, restoreTx);
+      continue;
+    }
+
+    const prepared = rpc.assembleTransaction(built, sim).build();
+    return sendSignedTx(server, wallet, prepared);
+  }
+
+  throw new Error(`Contract call ${method} failed after footprint restoration.`);
 }
 
 export function encodeSideEnum(side: "Yes" | "No"): xdr.ScVal {

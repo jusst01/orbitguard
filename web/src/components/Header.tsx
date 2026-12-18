@@ -62,12 +62,14 @@ export function Header({
 }: HeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
+  const [confirmBurnerDisconnect, setConfirmBurnerDisconnect] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleOutside(event: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
+        setConfirmBurnerDisconnect(false);
       }
     }
     if (menuOpen) {
@@ -313,17 +315,55 @@ export function Header({
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDisconnectWallet();
-                        setMenuOpen(false);
-                      }}
-                      className="pressable inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-border-default bg-bg-surface px-3 py-2 text-xs font-medium text-danger-text hover:border-danger-border hover:bg-danger-subtle"
-                    >
-                      <LogOut size={14} strokeWidth={1.75} absoluteStrokeWidth />
-                      <span>Disconnect</span>
-                    </button>
+                    {wallet.kind === "testnet-burner" &&
+                    confirmBurnerDisconnect ? (
+                      <div className="rounded-lg border border-danger-border bg-danger-subtle p-2.5 text-xs text-danger-text">
+                        <p className="leading-[1.4]">
+                          Disconnecting permanently clears this ephemeral Judge
+                          Wallet keypair from this browser tab.
+                        </p>
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmBurnerDisconnect(false)}
+                            className="pressable flex-1 rounded-md border border-border-default bg-bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmBurnerDisconnect(false);
+                              onDisconnectWallet();
+                              setMenuOpen(false);
+                            }}
+                            className="pressable flex-1 rounded-md bg-danger-solid px-2.5 py-1.5 text-xs font-semibold text-text-on-accent"
+                          >
+                            Clear Keypair
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (wallet.kind === "testnet-burner") {
+                            setConfirmBurnerDisconnect(true);
+                          } else {
+                            onDisconnectWallet();
+                            setMenuOpen(false);
+                          }
+                        }}
+                        className="pressable inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-border-default bg-bg-surface px-3 py-2 text-xs font-medium text-danger-text hover:border-danger-border hover:bg-danger-subtle"
+                      >
+                        <LogOut
+                          size={14}
+                          strokeWidth={1.75}
+                          absoluteStrokeWidth
+                        />
+                        <span>Disconnect</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-2.5">

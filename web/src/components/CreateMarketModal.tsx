@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Plus, TrendingDown, TrendingUp, X } from "lucide-react";
-import { SUPPORTED_ASSETS, type SupportedAsset } from "@/lib/contracts";
+import { useEffect, useRef, useState } from "react";
+import { Plus, TrendingDown, TrendingUp, X, Zap } from "lucide-react";
+import {
+  GUARD_PARAMS,
+  SUPPORTED_ASSETS,
+  type SupportedAsset,
+} from "@/lib/contracts";
 import { formatPrice8, parsePriceTo8 } from "@/lib/format";
 
 interface CreateMarketModalProps {
@@ -10,6 +14,7 @@ interface CreateMarketModalProps {
   onClose: () => void;
   defaultAsset: SupportedAsset;
   referencePrices: Partial<Record<SupportedAsset, bigint>>;
+  nowSecs: number;
   submitting: boolean;
   walletConnected: boolean;
   onCreate: (params: {
@@ -23,11 +28,20 @@ interface CreateMarketModalProps {
 
 const DURATION_PRESETS = [
   {
+    id: "express-60s",
+    label: "60s Express",
+    note: "Locks in 35s, expires in 60s — fastest full demo",
+    lockSecs: 35,
+    expirySecs: 60,
+    express: true,
+  },
+  {
     id: "demo-3m",
     label: "3m Demo",
     note: "Locks in 90s, expires in 3m",
     lockSecs: 90,
     expirySecs: 180,
+    express: false,
   },
   {
     id: "15m",
@@ -35,6 +49,7 @@ const DURATION_PRESETS = [
     note: "Locks in 10m, expires in 15m",
     lockSecs: 600,
     expirySecs: 900,
+    express: false,
   },
   {
     id: "1h",
@@ -42,6 +57,7 @@ const DURATION_PRESETS = [
     note: "Locks in 45m, expires in 1h",
     lockSecs: 2700,
     expirySecs: 3600,
+    express: false,
   },
   {
     id: "24h",
@@ -49,6 +65,7 @@ const DURATION_PRESETS = [
     note: "Locks in 20h, expires in 24h",
     lockSecs: 72000,
     expirySecs: 86400,
+    express: false,
   },
 ] as const;
 
@@ -57,6 +74,7 @@ export function CreateMarketModal({
   onClose,
   defaultAsset,
   referencePrices,
+  nowSecs,
   submitting,
   walletConnected,
   onCreate,
@@ -64,18 +82,24 @@ export function CreateMarketModal({
   const [asset, setAsset] = useState<SupportedAsset>(defaultAsset);
   const [isAbove, setIsAbove] = useState(true);
   const [strikeInput, setStrikeInput] = useState("");
-  const [presetId, setPresetId] = useState<string>("demo-3m");
+  const [presetId, setPresetId] = useState<string>("express-60s");
   const [formError, setFormError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
 
+  // Initialize form ONLY on false -> true modal open transition (never clobber user input on 15s polls)
   useEffect(() => {
-    if (!open) return;
-    setAsset(defaultAsset);
-    const ref = referencePrices[defaultAsset];
-    if (ref && ref > 0n) {
-      const decimals = defaultAsset === "XLM" ? 4 : 2;
-      setStrikeInput((Number(ref) / 1e8).toFixed(decimals));
+    if (open && !wasOpenRef.current) {
+      setAsset(defaultAsset);
+      const ref = referencePrices[defaultAsset];
+      if (ref && ref > 0n) {
+        const decimals = defaultAsset === "XLM" ? 4 : 2;
+        setStrikeInput((Number(ref) / 1e8).toFixed(decimals));
+      } else {
+        setStrikeInput("");
+      }
+      setFormError(null);
     }
-    setFormError(null);
+    wasOpenRef.current = open;
   }, [open, defaultAsset, referencePrices]);
 
   function handleAssetChange(next: SupportedAsset) {
@@ -92,6 +116,7 @@ export function CreateMarketModal({
   const preset =
     DURATION_PRESETS.find((p) => p.id === presetId) ?? DURATION_PRESETS[0];
   const refPrice = referencePrices[asset];
+  const graceMins = Math.round(GUARD_PARAMS.defaultGracePeriodSecs / 60);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -101,12 +126,13 @@ export function CreateMarketModal({
       setFormError("Enter a valid positive USD strike price.");
       return;
     }
-    const now = Math.floor(Date.now() / 1000);
+    // Use chain-synced timestamp (with safe floor against local clock)
+    const baseNow = Math.max(nowSecs, Math.floor(Date.now() / 1000));
     await onCreate({
       asset,
       strikePrice8,
-      lockTime: now + preset.lockSecs,
-      expiryTime: now + preset.expirySecs,
+      lockTime: baseNow + preset.lockSecs,
+      expiryTime: baseNow + preset.expirySecs,
       isAbove,
     });
   }
@@ -221,9 +247,16 @@ export function CreateMarketModal({
                 Strike price (USD)
               </label>
               {refPrice && refPrice > 0n ? (
-                <span className="font-mono text-xs text-text-muted tabular">
-                  Live spot: {formatPrice8(refPrice, asset)}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const decimals = asset === "XLM" ? 4 : 2;
+                    setStrikeInput((Number(refPrice) / 1e8).toFixed(decimals));
+                  }}
+                  className="font-mono text-xs text-accent-text hover:underline tabular"
+                >
+                  Use live spot: {formatPrice8(refPrice, asset)}
+                </button>
               ) : null}
             </div>
             <div className="relative mt-2">
@@ -247,7 +280,7 @@ export function CreateMarketModal({
             <label className="block text-xs font-semibold uppercase tracking-[0.05em] text-text-secondary">
               Settlement schedule
             </label>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {DURATION_PRESETS.map((p) => {
                 const active = p.id === presetId;
                 return (
@@ -255,20 +288,23 @@ export function CreateMarketModal({
                     key={p.id}
                     type="button"
                     onClick={() => setPresetId(p.id)}
-                    className={`pressable rounded-lg border px-2.5 py-2 text-xs font-semibold ${
+                    className={`pressable inline-flex items-center justify-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-semibold ${
                       active
                         ? "border-accent-solid bg-accent-subtle text-accent-text"
                         : "border-border-default bg-bg-surface text-text-secondary hover:text-text-primary"
                     }`}
                   >
-                    {p.label}
+                    {p.express ? (
+                      <Zap size={12} strokeWidth={2} absoluteStrokeWidth />
+                    ) : null}
+                    <span>{p.label}</span>
                   </button>
                 );
               })}
             </div>
             <p className="mt-1.5 text-xs text-text-muted">
-              {preset.note} · Emergency refund unlocks 15m after expiry if
-              oracle halts.
+              {preset.note} · Emergency refund unlocks {graceMins}m after expiry
+              only if oracle remains tripped.
             </p>
           </div>
 
@@ -288,16 +324,16 @@ export function CreateMarketModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !walletConnected}
+              disabled={submitting}
               className="pressable inline-flex items-center gap-2 rounded-lg bg-accent-solid ps-3.5 pe-4 py-2 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
             >
               <Plus size={16} strokeWidth={2} absoluteStrokeWidth />
               <span>
-                {!walletConnected
-                  ? "Connect wallet first"
-                  : submitting
-                    ? "Deploying on Testnet…"
-                    : "Deploy Market"}
+                {submitting
+                  ? "Deploying on Testnet…"
+                  : walletConnected
+                    ? "Deploy Market"
+                    : "Connect Judge Wallet & Deploy"}
               </span>
             </button>
           </div>

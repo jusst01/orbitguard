@@ -9,7 +9,7 @@ export const STELLAR_CONFIG = {
   explorerBase: "https://stellar.expert/explorer/testnet",
   protocolVersion: 30,
   protocolCodename: "Bell",
-  deployedAt: "2026-12-17T08:36:57Z",
+  deployedAt: "2026-12-18T19:25:00Z",
 } as const;
 
 export const CONTRACTS = {
@@ -21,13 +21,13 @@ export const CONTRACTS = {
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   secondaryOracle:
     process.env.NEXT_PUBLIC_SECONDARY_ORACLE_ID ||
-    "CCVU7ZYBWXJVXHEXVATZM6GZDBQUE4NXCTFXFJZFQ5W4RCEAYXCWOKKR",
+    "CD4UOSD4E37Y3ICBIRTLBIMRQXBJ5O3NTDTI26Q4DURBTT4O5MZQBSVV",
   oracleGuard:
     process.env.NEXT_PUBLIC_ORACLE_GUARD_ID ||
-    "CCAWZ2VPKHVHHVU7NMNTWMMOJRBP5EYRZ66K4JZMDYJ53IFXODZHLJRI",
+    "CAM6FRVY2P4ZEJ4EPG25R273B7IUZFBXQUVXQF23EHBQA34HUU2JTVOD",
   predictionMarket:
     process.env.NEXT_PUBLIC_PREDICTION_MARKET_ID ||
-    "CCSS42QNUQP4PLNVSANUNCVBUY6QJKLNW5KZLX752EBGXCODJSVETTEN",
+    "CANOY7EL77YZIYEJGNA2EZC4S2OZC2CMCXVV7UWWRUXCJY2GNDRE4QZX",
 } as const;
 
 export const GUARD_PARAMS = {
@@ -36,9 +36,10 @@ export const GUARD_PARAMS = {
   maxDeviationBps: 200,
   maxJumpBps: 1000,
   targetDecimals: 8,
-  defaultGracePeriodSecs: 900,
+  defaultGracePeriodSecs: 1800,
+  minBetStroops: 1_000_000n,
   signerPubkeyHex:
-    "3c8a101134ccd3944f81b88666aa768ee3ff2fc2f8f6956b36c70ec714b8f1a3",
+    "12ab6cf41b4eeb47c0e46ddc45bbb057d9b772c03105307f5512c3318f150347",
 } as const;
 
 export const SUPPORTED_ASSETS = ["XLM", "BTC", "ETH"] as const;
@@ -61,50 +62,50 @@ export const CONTRACT_REGISTRY: ContractRegistryEntry[] = [
   {
     key: "predictionMarket",
     name: "prediction-market",
-    role: "Pari-Mutuel Binary Options",
+    role: "Pari-Mutuel Binary Options (V2)",
     id: CONTRACTS.predictionMarket,
     kind: "orbitguard",
-    wasmBytes: 17683,
+    wasmBytes: 18576,
     wasmHash:
-      "338dada322761dcb34f19807b99cf9893abc5a22e67e5cfb781b54f1da37eebf",
+      "d114ea6ddaa747a36a85bbcdb6787666fd3f4a9dcd94c2c476121772114be98a",
     deployTx:
-      "4bab96b4235044d234bad7b67859d0bcda37941a0991f1ab20a7e4f7c73711ec",
+      "e97acfd417bc8416098b56c48ac7af03584c94ba137604c77e0c1ccb2e8c0715",
     initTx:
-      "19c1567024fe053e24abfafbfaf1dba97bb9b6a7530b50be662112da14eebfc4",
+      "6f1255ba03e96ec6a7398996611142af08d98b4f5717e62291eefe0651508229",
     summary:
-      "Zero-LP-risk XLM SAC escrow, pre-bet oracle guard check, permissionless settlement, and 900s grace-period emergency refund.",
+      "Zero-LP-risk XLM SAC escrow (0.1 XLM min stake), CEI bet flow, oracle-fault-gated 1,800s emergency refund (Error #17 blocks healthy griefing), and 30-day persistent TTLs.",
   },
   {
     key: "oracleGuard",
     name: "oracle-guard",
-    role: "Multi-Oracle Median & Circuit Breaker",
+    role: "Multi-Oracle Median & Circuit Breaker (V2)",
     id: CONTRACTS.oracleGuard,
     kind: "orbitguard",
-    wasmBytes: 12868,
+    wasmBytes: 13842,
     wasmHash:
-      "36e5de410a2e314a47e3221a0b92d5de14db5230d5d237a5d4f211fb52daa910",
+      "34dcdb16da6228899c0036d5efe1394e15ab6ccd702bdec6978fc20e96fa35aa",
     deployTx:
-      "fe3f4439fce96c1b681ce6f40cd3180c4849480091848b5470c686b92869c96a",
+      "362728bce1a3cc5fabe24253e216fc5604d713307620a333fdaf7b893ac8fce9",
     initTx:
-      "063e87d17d6a31b489b50a30f7c46b2fe08cc16a6fb8fa231481823a1c74e9bc",
+      "362e8d530bcaec2e118ab0a159ac80a996d21f1a61661d1cada1ca97fa717488",
     summary:
-      "Normalizes ≥2 SEP-40 feeds to 10⁸ decimals; enforces quorum ≥2, staleness ≤900s, spread ≤200 bps, and jump ≤1000 bps (CAP-0088 safe).",
+      "Overflow-safe & fault-tolerant SEP-40 aggregator; normalizes to 10⁸ decimals, drops outliers on ≥3 feeds, enforces quorum ≥2, staleness ≤900s, spread ≤200 bps, and jump ≤1000 bps.",
   },
   {
     key: "secondaryOracle",
     name: "secondary-oracle",
-    role: "SEP-40 Ed25519 Signed Feed + Chaos Lab",
+    role: "SEP-40 Ed25519 Signed Feed + Chaos Lab (V2)",
     id: CONTRACTS.secondaryOracle,
     kind: "orbitguard",
-    wasmBytes: 9053,
+    wasmBytes: 9699,
     wasmHash:
-      "1125f7bd069522d0455aade05d8421ab4ef6cac954c8134bbb95392ecce0dcbf",
+      "6f32af91e76143d4a3879a4673d1792028aa679d0a3eb705125ff9da021162f9",
     deployTx:
-      "b984a7fac1182d740644dee5d498c206f24e80df60b3c9b430d519f5206e9b75",
+      "7a7424e6d5a70dc600fb5e838f436fbca39e4564bbfd6b4c15a5a27c274b2c55",
     initTx:
-      "b97a9344b59abad02017fc9e448753e24f75008b3535e172d0fce90e11583431",
+      "3840f0675c795e882b1939da585b0bfbae18506c132760b9beedd80b081a2b43",
     summary:
-      "Verifies on-chain Ed25519 signatures with monotonic per-asset nonces plus isolated Testnet Chaos-Lab overrides for live attack testing.",
+      "Verifies on-chain Ed25519 signatures from our independent Kraken/Coinbase/Bitstamp median relayer with monotonic nonces, asset allowlist, signer rotation, and isolated Chaos Lab overrides.",
   },
   {
     key: "reflectorOracle",
@@ -138,12 +139,21 @@ export interface VerifiedProofTx {
 
 export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
   {
+    id: "feed-xlm",
+    step: "Independent Ed25519 XLM feed signed",
+    action: "secondary-oracle::submit_signed_price (Kraken+Coinbase+Bitstamp)",
+    outcome: "Real cross-exchange consensus verified (2/2 Healthy, 28 bps vs Reflector)",
+    txHash:
+      "7ab6640b55f36ac9e73498c138a39a0ff166c6e52175d8c91db8b76187728606",
+    category: "lifecycle",
+  },
+  {
     id: "m1-create",
     step: "Market #1 created",
     action: "prediction-market::create_market (XLM binary option)",
-    outcome: "Open escrow initialized on Protocol 30 Testnet",
+    outcome: "Open escrow initialized on Protocol 30 Testnet (30d TTL)",
     txHash:
-      "c5779cdc0fc0ded47eb3e8b06a1d45ae3ce55d655fc721f59f16e080e2166cbd",
+      "7ae3d3a54759b1911387cb934226e2b4b6c3f5eb25d2083a07c8d78d6617aae5",
     category: "lifecycle",
   },
   {
@@ -152,7 +162,7 @@ export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
     action: "prediction-market::place_bet (Deployer → YES)",
     outcome: "Pre-bet oracle quorum passed; 25 XLM escrowed via SAC",
     txHash:
-      "6a8a3e445325fcba65b15c42b65a11490e1381f5546c41f793a0b8823a3380ff",
+      "e5b45e8d06d1291dce9be5ae42341f3cbaa4041019008177e490a6a7c20af6a5",
     category: "lifecycle",
   },
   {
@@ -161,16 +171,16 @@ export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
     action: "prediction-market::place_bet (Bettor 2 → NO)",
     outcome: "Two-sided 50 XLM pari-mutuel pool locked for settlement",
     txHash:
-      "4ec98f944f5cf39ff62a77eacfa2fd2f46a6036bff4a422f89c421c152845229",
+      "342639ed4598c7f24e2cbab0992c1b82d685ee09712cc984c84adadbf2ae899a",
     category: "lifecycle",
   },
   {
     id: "atk-inject",
     step: "+15% oracle manipulation injected",
     action: "secondary-oracle::set_lab_override (XLM +15% spoof)",
-    outcome: "Secondary feed diverged 1,412 bps from Reflector",
+    outcome: "Secondary feed diverged 1,366 bps from Reflector",
     txHash:
-      "687c0b97a52bd68d921d08a024f059e4db1580fd9a769f2966c59bb7d16273c6",
+      "97321acfaa51cf524ce71a2534634035685f1a177c368dedacae7e98c28f2c5b",
     category: "attack",
   },
   {
@@ -179,16 +189,16 @@ export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
     action: "prediction-market::settle (attempted under +15% spoof)",
     outcome: "Reverted cleanly on-chain — zero corrupted payout",
     contractError:
-      "Error(Contract, #15) OracleDeviationExceeded (oracle-guard #5, spread_bps=1412 > 200)",
+      "Error(Contract, #15) OracleDeviationExceeded (oracle-guard #5, spread_bps=1366 > 200)",
     category: "attack",
   },
   {
     id: "atk-clear",
-    step: "Spoof cleared, quorum restored",
+    step: "Spoof cleared → live Ed25519 restored",
     action: "secondary-oracle::clear_lab_override (XLM)",
-    outcome: "Dual-feed spread returned within ≤200 bps tolerance",
+    outcome: "Snapped back to independent signed price within ≤200 bps tolerance",
     txHash:
-      "0ff68dd6f4b804f381e67f33bd1c2b7847a47d3c52a496f8ebc75766d8327ff9",
+      "f8fdc4386c2b495ef13d2ae2019d8b26429b2d65f562b7c9f74bc120810b221a",
     category: "attack",
   },
   {
@@ -197,7 +207,7 @@ export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
     action: "prediction-market::settle (guarded median price)",
     outcome: "Finalized SettledYes with verified dual-oracle median",
     txHash:
-      "e03edc69b53065cc8f15fd74a1de03e86bc6a28297e4bebe20a26828e401a905",
+      "06f57776731f73634d7e7990949b9793c29e00b7518175d6b5f7a48d5f07df96",
     category: "lifecycle",
   },
   {
@@ -206,34 +216,34 @@ export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
     action: "prediction-market::claim (0% protocol fee)",
     outcome: "Full 50 XLM transferred from contract escrow to winner",
     txHash:
-      "b7db626ed13c62f286c26f295a989a7be60d4b4646edc5bb03a9e556ff475f75",
+      "bd264ec9abb63d69ee7908b07f075f9d3912f40456c2df9dc3f62e18cc6a010f",
     category: "lifecycle",
   },
   {
     id: "m2-create",
-    step: "Market #2 live (XLM 14d)",
-    action: "prediction-market::create_market (XLM)",
-    outcome: "Active binary market on Stellar Testnet",
+    step: "Market #2 live (XLM 14d · 50 XLM seeded)",
+    action: "prediction-market::create_market (XLM ≥ $0.1188)",
+    outcome: "Active two-sided binary market (30 YES / 20 NO)",
     txHash:
-      "46e86b4d91b4574298b0e9b5a474f38e2ac231be75cf15e0155c58a7205c0771",
+      "4a36dc7e97e495ec92a4b985c509088a4f8244be03403e685e9c243a3182e1a4",
     category: "market",
   },
   {
     id: "m3-create",
-    step: "Market #3 live (ETH 14d)",
-    action: "prediction-market::create_market (ETH)",
-    outcome: "Active binary market on Stellar Testnet",
+    step: "Market #3 live (ETH 14d · 50 XLM seeded)",
+    action: "prediction-market::create_market (ETH ≥ $1,520)",
+    outcome: "Active two-sided binary market (25 YES / 25 NO)",
     txHash:
-      "daf77126b93287ab739b6cd0825330a389ac49fb7911fc16c6745c0f2bac95c9",
+      "bba6a73edaf027dda32b1c05461514d662aa0a1fb5ca72913c6beae70c1ac42b",
     category: "market",
   },
   {
     id: "m4-create",
-    step: "Market #4 live (BTC 14d)",
-    action: "prediction-market::create_market (BTC)",
-    outcome: "Active binary market on Stellar Testnet",
+    step: "Market #4 live (BTC 14d · 60 XLM seeded)",
+    action: "prediction-market::create_market (BTC ≥ $46,400)",
+    outcome: "Active two-sided binary market (40 YES / 20 NO)",
     txHash:
-      "5b1cc922799a0bb59ac88dc6225fa958d04e568d2eebc33c69412f0bf8f3c9d3",
+      "b9390edeed72a1a4ccb91fe69be8b584ffef9860bc5fc8983cc874ab818ac990",
     category: "market",
   },
 ];
@@ -278,7 +288,7 @@ export const GUARD_ERROR_MAP: Record<
     name: "PriceJumpExceeded",
     label: "Jump Guard Tripped (>10%)",
     detail:
-      "Median price moved more than 10.00% (1,000 bps) against last accepted settlement price.",
+      "Median price moved more than 10.00% (1,000 bps) against last accepted price.",
   },
 };
 
@@ -289,14 +299,17 @@ export const MARKET_ERROR_MAP: Record<number, { name: string; message: string }>
     3: {
       name: "InvalidMarketParams",
       message:
-        "Invalid parameters: strike must be > 0, lock time must be in the future, and expiry ≥ lock time.",
+        "Invalid parameters: strike must be > 0, lock time in the future, and expiry strictly > lock time.",
     },
     4: { name: "MarketNotFound", message: "Market ID not found on-chain." },
     5: {
       name: "BettingClosed",
       message: "Betting window has locked or market is already finalized.",
     },
-    6: { name: "InvalidAmount", message: "Stake amount must be greater than 0 XLM." },
+    6: {
+      name: "InvalidAmount",
+      message: "Stake amount must be at least 0.1 XLM (1,000,000 stroops).",
+    },
     7: {
       name: "OracleCircuitTripped",
       message: "Oracle Guard circuit breaker tripped — transaction blocked.",
@@ -309,7 +322,7 @@ export const MARKET_ERROR_MAP: Record<number, { name: string; message: string }>
     10: {
       name: "GracePeriodNotElapsed",
       message:
-        "Emergency refund unlocks only after expiry_time + 900s grace period.",
+        "Emergency refund unlocks only after expiry_time + 1,800s (30m) grace period.",
     },
     11: {
       name: "MarketNotFinalized",
@@ -335,15 +348,20 @@ export const MARKET_ERROR_MAP: Record<number, { name: string; message: string }>
       message:
         "Error #16 — OraclePriceJumpExceeded: median jumped > 1,000 bps (10%). Circuit breaker halted execution.",
     },
+    17: {
+      name: "OracleHealthyCannotEmergencyRefund",
+      message:
+        "Error #17 — Oracle is healthy! Emergency refund is blocked to prevent winner-griefing — call settle() instead.",
+    },
   };
 
 export const ORACLE_ERROR_MAP: Record<number, { name: string; message: string }> = {
   1: { name: "AlreadyInitialized", message: "Secondary oracle already initialized." },
   2: { name: "NotInitialized", message: "Secondary oracle is not initialized." },
-  3: { name: "InvalidPrice", message: "Oracle price must be strictly positive." },
+  3: { name: "InvalidPrice", message: "Oracle price and timestamp must be strictly positive." },
   4: { name: "InvalidNonce", message: "Nonce must be strictly greater than last nonce." },
   5: { name: "LabModeDisabled", message: "Testnet Chaos-Lab mode is permanently disabled." },
-  6: { name: "UnsupportedAsset", message: "Asset is not supported by secondary oracle." },
+  6: { name: "UnsupportedAsset", message: "Asset is not registered in secondary oracle allowlist." },
 };
 
 export function decodeContractError(

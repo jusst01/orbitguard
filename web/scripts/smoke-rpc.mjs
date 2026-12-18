@@ -11,9 +11,9 @@ import {
 
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const PASSPHRASE = "Test SDF Network ; September 2015";
-const DEPLOYER = "GACXIGOWFV33KTOC2JKISTNFL4MYH2RHIWORFK3O2YM6NRJAF4AZVU5M";
-const GUARD_ID = "CCAWZ2VPKHVHHVU7NMNTWMMOJRBP5EYRZ66K4JZMDYJ53IFXODZHLJRI";
-const MARKET_ID = "CCSS42QNUQP4PLNVSANUNCVBUY6QJKLNW5KZLX752EBGXCODJSVETTEN";
+const DEPLOYER = "GAGDCPK6EX6J2FECUWTTFP2NXTMA4IGBWJU5ORDLYUQJKE5HI6XNGRWO";
+const GUARD_ID = "CAM6FRVY2P4ZEJ4EPG25R273B7IUZFBXQUVXQF23EHBQA34HUU2JTVOD";
+const MARKET_ID = "CANOY7EL77YZIYEJGNA2EZC4S2OZC2CMCXVV7UWWRUXCJY2GNDRE4QZX";
 
 const server = new rpc.Server(RPC_URL);
 const src = new Account(DEPLOYER, "0");
@@ -73,14 +73,13 @@ const betSim = await simCall(MARKET_ID, "place_bet", [
   nativeToScVal(10_000_000n, { type: "i128" }),
 ]);
 if (rpc.Api.isSimulationError(betSim)) {
-  // Expected either Error(Contract, #14/#15) if oracle stale/tripped — MUST NOT be a Val/ScVal conversion error!
   if (/Error\(Contract,\s*#(14|15|16|5)\)/.test(betSim.error)) {
     console.log(
-      `[PASS] place_bet Side enum XDR accepted by contract (clean circuit-breaker contract error: ${betSim.error.match(/Error\(Contract,\s*#\d+\)/)?.[0]})`
+      `[PASS] place_bet Side enum XDR accepted by contract (clean circuit-breaker error: ${betSim.error.match(/Error\(Contract,\s*#\d+\)/)?.[0]})`
     );
   } else {
     throw new Error(`Unexpected place_bet simulation error: ${betSim.error}`);
   }
 } else {
-  console.log(`[PASS] place_bet Side enum XDR accepted & simulated cleanly!`);
+  console.log(`[PASS] place_bet Side enum XDR accepted & simulated cleanly on V2 Market #2!`);
 }

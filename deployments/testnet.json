@@ -6,34 +6,36 @@
   "friendbotUrl": "https://friendbot.stellar.org",
   "explorerBase": "https://stellar.expert/explorer/testnet",
   "protocolVersion": 30,
-  "deployedAt": "2026-12-17T08:36:57Z",
+  "deployedAt": "2026-12-18T19:25:00Z",
+  "version": "v2",
   "externalContracts": {
     "reflectorExternalOracle": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
     "nativeXlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
   },
   "contracts": {
     "secondaryOracle": {
-      "id": "CCVU7ZYBWXJVXHEXVATZM6GZDBQUE4NXCTFXFJZFQ5W4RCEAYXCWOKKR",
-      "wasmHash": "1125f7bd069522d0455aade05d8421ab4ef6cac954c8134bbb95392ecce0dcbf",
-      "wasmBytes": 9053,
-      "uploadTx": "f459a5a13a5055939cd3832fbc205f3e4afc55d0cd5db161c24955e5c408bcd8",
-      "deployTx": "b984a7fac1182d740644dee5d498c206f24e80df60b3c9b430d519f5206e9b75",
-      "initTx": "b97a9344b59abad02017fc9e448753e24f75008b3535e172d0fce90e11583431",
-      "signerPubkeyHex": "3c8a101134ccd3944f81b88666aa768ee3ff2fc2f8f6956b36c70ec714b8f1a3",
+      "id": "CD4UOSD4E37Y3ICBIRTLBIMRQXBJ5O3NTDTI26Q4DURBTT4O5MZQBSVV",
+      "wasmHash": "6f32af91e76143d4a3879a4673d1792028aa679d0a3eb705125ff9da021162f9",
+      "wasmBytes": 9699,
+      "uploadTx": "537dbf3e5492fd59ccf9d57eda8e0a87f9f01e735b52235708750847fa46d06e",
+      "deployTx": "7a7424e6d5a70dc600fb5e838f436fbca39e4564bbfd6b4c15a5a27c274b2c55",
+      "initTx": "3840f0675c795e882b1939da585b0bfbae18506c132760b9beedd80b081a2b43",
+      "signerPubkeyHex": "12ab6cf41b4eeb47c0e46ddc45bbb057d9b772c03105307f5512c3318f150347",
       "decimals": 8,
       "resolution": 60,
-      "labMode": true
+      "labMode": true,
+      "independentSources": ["Kraken", "Coinbase", "Bitstamp"]
     },
     "oracleGuard": {
-      "id": "CCAWZ2VPKHVHHVU7NMNTWMMOJRBP5EYRZ66K4JZMDYJ53IFXODZHLJRI",
-      "wasmHash": "36e5de410a2e314a47e3221a0b92d5de14db5230d5d237a5d4f211fb52daa910",
-      "wasmBytes": 12868,
-      "uploadTx": "27e15523f2e88a190eac40d43a0af49e3affa70b9b73d9fba2334ec6412c5588",
-      "deployTx": "fe3f4439fce96c1b681ce6f40cd3180c4849480091848b5470c686b92869c96a",
-      "initTx": "063e87d17d6a31b489b50a30f7c46b2fe08cc16a6fb8fa231481823a1c74e9bc",
+      "id": "CAM6FRVY2P4ZEJ4EPG25R273B7IUZFBXQUVXQF23EHBQA34HUU2JTVOD",
+      "wasmHash": "34dcdb16da6228899c0036d5efe1394e15ab6ccd702bdec6978fc20e96fa35aa",
+      "wasmBytes": 13842,
+      "uploadTx": "9a3cc9851f78a8483f7315e1c11052801432e04433541a4f8ab43f121da99789",
+      "deployTx": "362728bce1a3cc5fabe24253e216fc5604d713307620a333fdaf7b893ac8fce9",
+      "initTx": "362e8d530bcaec2e118ab0a159ac80a996d21f1a61661d1cada1ca97fa717488",
       "feeds": [
         "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
-        "CCVU7ZYBWXJVXHEXVATZM6GZDBQUE4NXCTFXFJZFQ5W4RCEAYXCWOKKR"
+        "CD4UOSD4E37Y3ICBIRTLBIMRQXBJ5O3NTDTI26Q4DURBTT4O5MZQBSVV"
       ],
       "minQuorum": 2,
       "maxStalenessSecs": 900,
@@ -41,30 +43,48 @@
       "maxJumpBps": 1000
     },
     "predictionMarket": {
-      "id": "CCSS42QNUQP4PLNVSANUNCVBUY6QJKLNW5KZLX752EBGXCODJSVETTEN",
-      "wasmHash": "338dada322761dcb34f19807b99cf9893abc5a22e67e5cfb781b54f1da37eebf",
-      "wasmBytes": 17683,
-      "uploadTx": "9d339dd0d361ecccadb2c7f386fd4dc0e25c1768731b183181cd9b94f1ea2270",
-      "deployTx": "4bab96b4235044d234bad7b67859d0bcda37941a0991f1ab20a7e4f7c73711ec",
-      "initTx": "19c1567024fe053e24abfafbfaf1dba97bb9b6a7530b50be662112da14eebfc4",
-      "defaultGracePeriodSecs": 900
+      "id": "CANOY7EL77YZIYEJGNA2EZC4S2OZC2CMCXVV7UWWRUXCJY2GNDRE4QZX",
+      "wasmHash": "d114ea6ddaa747a36a85bbcdb6787666fd3f4a9dcd94c2c476121772114be98a",
+      "wasmBytes": 18576,
+      "uploadTx": "ae494986ba88ddb0e4b8c0efbbf7589c40e29573b5ba8e8558c5f286288d5617",
+      "deployTx": "e97acfd417bc8416098b56c48ac7af03584c94ba137604c77e0c1ccb2e8c0715",
+      "initTx": "6f1255ba03e96ec6a7398996611142af08d98b4f5717e62291eefe0651508229",
+      "defaultGracePeriodSecs": 1800,
+      "minBetStroops": 1000000
     }
   },
   "publicAccounts": {
-    "deployer": "GACXIGOWFV33KTOC2JKISTNFL4MYH2RHIWORFK3O2YM6NRJAF4AZVU5M",
-    "bettor2": "GDV3V4DWPEL3HTIFDZK77VO6X6WXRDD2BP3KCX3VPSI4DFIBKSWLJBR5"
+    "deployer": "GAGDCPK6EX6J2FECUWTTFP2NXTMA4IGBWJU5ORDLYUQJKE5HI6XNGRWO",
+    "bettor2": "GA7QGEYGQ5QL75TJELNVJWNGAWDYKBUX2QCLHKLXR6YWUAOUK53MQAVJ"
+  },
+  "instanceTtls": {
+    "secondaryOracle": {
+      "liveUntilLedgerSeq": 6838027,
+      "approxDaysRemaining": 30
+    },
+    "oracleGuard": {
+      "liveUntilLedgerSeq": 6838028,
+      "approxDaysRemaining": 30
+    },
+    "predictionMarket": {
+      "liveUntilLedgerSeq": 6838029,
+      "approxDaysRemaining": 30
+    }
   },
   "verifiedProofTransactions": {
-    "market1Create": "c5779cdc0fc0ded47eb3e8b06a1d45ae3ce55d655fc721f59f16e080e2166cbd",
-    "market1BetYes25Xlm": "6a8a3e445325fcba65b15c42b65a11490e1381f5546c41f793a0b8823a3380ff",
-    "market1BetNo25Xlm": "4ec98f944f5cf39ff62a77eacfa2fd2f46a6036bff4a422f89c421c152845229",
-    "oracleAttackInject15Pct": "687c0b97a52bd68d921d08a024f059e4db1580fd9a769f2966c59bb7d16273c6",
-    "oracleAttackCircuitRejection": "HostError: Error(Contract, #15) OracleDeviationExceeded (from oracle-guard Error(Contract, #5), spread_bps=1412)",
-    "oracleAttackCleared": "0ff68dd6f4b804f381e67f33bd1c2b7847a47d3c52a496f8ebc75766d8327ff9",
-    "market1SettledYes": "e03edc69b53065cc8f15fd74a1de03e86bc6a28297e4bebe20a26828e401a905",
-    "market1Claim50Xlm": "b7db626ed13c62f286c26f295a989a7be60d4b4646edc5bb03a9e556ff475f75",
-    "market2CreateXlm14d": "46e86b4d91b4574298b0e9b5a474f38e2ac231be75cf15e0155c58a7205c0771",
-    "market3CreateEth14d": "daf77126b93287ab739b6cd0825330a389ac49fb7911fc16c6745c0f2bac95c9",
-    "market4CreateBtc14d": "5b1cc922799a0bb59ac88dc6225fa958d04e568d2eebc33c69412f0bf8f3c9d3"
+    "independentFeedXlm": "7ab6640b55f36ac9e73498c138a39a0ff166c6e52175d8c91db8b76187728606",
+    "independentFeedBtc": "a44cae550a201f99d329ff8ee742170a29cbb90179560257b94e6939c3537acc",
+    "independentFeedEth": "ce2eee5f7702a864f3cdc0ac63e2286f66931a2e25ae82ed4fe10376de74f043",
+    "market1Create": "7ae3d3a54759b1911387cb934226e2b4b6c3f5eb25d2083a07c8d78d6617aae5",
+    "market1BetYes25Xlm": "e5b45e8d06d1291dce9be5ae42341f3cbaa4041019008177e490a6a7c20af6a5",
+    "market1BetNo25Xlm": "342639ed4598c7f24e2cbab0992c1b82d685ee09712cc984c84adadbf2ae899a",
+    "oracleAttackInject15Pct": "97321acfaa51cf524ce71a2534634035685f1a177c368dedacae7e98c28f2c5b",
+    "oracleAttackCircuitRejection": "HostError: Error(Contract, #15) OracleDeviationExceeded (from oracle-guard Error(Contract, #5), spread_bps=1366)",
+    "oracleAttackCleared": "f8fdc4386c2b495ef13d2ae2019d8b26429b2d65f562b7c9f74bc120810b221a",
+    "market1SettledYes": "06f57776731f73634d7e7990949b9793c29e00b7518175d6b5f7a48d5f07df96",
+    "market1Claim50Xlm": "bd264ec9abb63d69ee7908b07f075f9d3912f40456c2df9dc3f62e18cc6a010f",
+    "market2CreateXlm14d": "4a36dc7e97e495ec92a4b985c509088a4f8244be03403e685e9c243a3182e1a4",
+    "market3CreateEth14d": "bba6a73edaf027dda32b1c05461514d662aa0a1fb5ca72913c6beae70c1ac42b",
+    "market4CreateBtc14d": "b9390edeed72a1a4ccb91fe69be8b584ffef9860bc5fc8983cc874ab818ac990"
   }
 }

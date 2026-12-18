@@ -1,17 +1,24 @@
 "use client";
 
+import { useState } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
   BookOpen,
+  Check,
   CheckCircle2,
+  Code2,
   Compass,
+  Copy,
   Cpu,
+  Lock,
   RefreshCw,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
 import { CONTRACTS, GUARD_PARAMS } from "@/lib/contracts";
+import { truncateAddress } from "@/lib/format";
 import type { WorkspaceTab } from "./Header";
 
 interface DocsViewProps {
@@ -19,15 +26,33 @@ interface DocsViewProps {
 }
 
 const TOC_ITEMS = [
-  { id: "positioning", label: "1. Positioning & Vision" },
-  { id: "architecture", label: "2. Contract Math & Invariants" },
-  { id: "error-codes", label: "3. Why Error #14 & #15 Happen" },
-  { id: "continuity", label: "4. Market Settlement & Continuity" },
-  { id: "limitations", label: "5. Honest Gaps & Improvements" },
-  { id: "roadmap", label: "6. Post-Hackathon Roadmap" },
+  { id: "positioning", label: "1. Positioning & Stellar Stack" },
+  { id: "sdk", label: "2. 6-Line Soroban SDK" },
+  { id: "architecture", label: "3. Contract Math & V2 Hardening" },
+  { id: "error-codes", label: "4. Error Codes (#14–#17)" },
+  { id: "continuity", label: "5. Continuity & Sustainability" },
+  { id: "limitations", label: "6. Honest Gaps & Trade-offs" },
+  { id: "roadmap", label: "7. Post-Hackathon Roadmap" },
 ];
 
+const RUST_SDK_SNIPPET = `use sep40::OracleGuardClient;
+use soroban_sdk::{Address, Env, Symbol};
+
+pub fn settle_safely(env: &Env, guard_id: &Address, asset: &Symbol) -> i128 {
+    let guard = OracleGuardClient::new(env, guard_id);
+    // Reverts cleanly (#4 stale, #5 spread >200bps, #6 jump >10%)
+    guard.get_guarded_price(asset).price // Normalized 10^8 USD median
+}`;
+
 export function DocsView({ onNavigate }: DocsViewProps) {
+  const [copiedSdk, setCopiedSdk] = useState(false);
+
+  function handleCopySdk() {
+    navigator.clipboard.writeText(RUST_SDK_SNIPPET);
+    setCopiedSdk(true);
+    setTimeout(() => setCopiedSdk(false), 1800);
+  }
+
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
       {/* Sticky Left Table of Contents */}
@@ -42,7 +67,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           <span>OrbitGuard Whitepaper</span>
         </div>
         <p className="mt-1 font-mono text-[11px] text-text-muted">
-          v1.0 · Stellar Protocol 30 ("Bell")
+          v2.0 · Stellar Protocol 30 (&ldquo;Bell&rdquo;)
         </p>
 
         <nav aria-label="Whitepaper sections" className="mt-4 space-y-1">
@@ -57,7 +82,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           ))}
         </nav>
 
-        <div className="mt-5 border-t border-separator pt-4 space-y-2">
+        <div className="mt-5 space-y-2 border-t border-separator pt-4">
           <button
             type="button"
             onClick={() => onNavigate("markets")}
@@ -77,21 +102,25 @@ export function DocsView({ onNavigate }: DocsViewProps) {
         </div>
       </aside>
 
-      {/* Main Whitepaper Editorial Column (Read mode: 65-72ch measure) */}
+      {/* Main Whitepaper Editorial Column */}
       <article className="surface-card min-w-0 space-y-10 rounded-2xl p-6 sm:p-8 lg:col-span-9">
         <header className="border-b border-separator pb-6">
           <h1 className="text-2xl font-semibold leading-[1.15] tracking-[-0.02em] text-text-primary sm:text-3xl">
-            OrbitGuard Technical Whitepaper, Continuity &amp; Roadmap
+            OrbitGuard V2 Technical Whitepaper, Rust SDK &amp; Roadmap
           </h1>
           <p className="mt-2.5 max-w-[68ch] text-sm leading-[1.6] text-text-secondary">
-            Complete architecture, circuit-breaker specification, fail-closed
-            execution model, sustainable settlement continuity plan, honest
-            engineering trade-offs, and post-hackathon path to Stellar Mainnet.
+            Complete architecture, composable{" "}
+            <code className="font-mono text-xs text-text-primary">
+              oracle-guard
+            </code>{" "}
+            integration guide, V2 security hardening (verified by 26 Rust unit
+            &amp; invariant tests), independent 3-exchange Ed25519 oracle
+            relayer, sustainable settlement continuity, and honest trade-offs.
           </p>
         </header>
 
-        {/* Section 1: Positioning */}
-        <section id="positioning" className="scroll-mt-24 space-y-3">
+        {/* Section 1: Positioning + 3-Layer Stack */}
+        <section id="positioning" className="scroll-mt-24 space-y-4">
           <div className="flex items-center gap-2 text-text-primary">
             <Compass
               size={18}
@@ -100,43 +129,147 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               className="text-accent-solid"
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
-              1. Positioning &amp; Vision
+              1. Positioning &amp; Where OrbitGuard Sits on Stellar
             </h2>
           </div>
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
             OrbitGuard occupies two complementary layers in the Stellar DeFi
-            stack:
+            stack: a flagship zero-LP-risk binary options venue and a reusable
+            multi-oracle circuit-breaker primitive any Soroban protocol can call
+            in 6 lines of Rust.
           </p>
-          <ul className="max-w-[68ch] list-disc space-y-2 pl-5 text-sm leading-[1.6] text-text-secondary">
-            <li>
-              <strong className="text-text-primary">
-                Flagship Application — Zero-LP-Risk Binary Options:
-              </strong>{" "}
-              A transparent, non-custodial pari-mutuel prediction market settled
-              in Native XLM SAC (expanding to USDC/EURC SAC on Mainnet). Users
-              express directional views on XLM, BTC, and ETH without requiring
-              passive AMM liquidity providers to absorb adverse selection.
-            </li>
-            <li>
-              <strong className="text-text-primary">
-                Reusable Infrastructure Primitive —{" "}
-                <code className="font-mono text-xs text-text-primary">
-                  oracle-guard
-                </code>
-                :
-              </strong>{" "}
-              A standalone Soroban multi-oracle median &amp; circuit-breaker
-              contract that any Stellar lending, perpetuals, or structured
-              product can query via{" "}
-              <code className="font-mono text-xs text-text-primary">
-                get_guarded_price(asset)
-              </code>{" "}
-              to harden against single-oracle spoofing and staleness.
-            </li>
-          </ul>
+
+          {/* 3-Layer Vertical Stack Flow */}
+          <div className="space-y-2 rounded-2xl border border-border-subtle bg-bg-sunken p-4">
+            <div className="rounded-xl border border-border-subtle bg-bg-surface p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-text-primary">
+                  Layer 1 · Dual Independent SEP-40 Price Feeds
+                </span>
+                <span className="font-mono text-[11px] text-text-muted">
+                  Real cross-exchange consensus
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-2 font-mono text-[11px] sm:grid-cols-2">
+                <div className="rounded-lg border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
+                  <div className="font-semibold text-text-primary">
+                    Reflector External SEP-40
+                  </div>
+                  <div className="text-text-muted">
+                    {truncateAddress(CONTRACTS.reflectorOracle, 5, 4)} · 14 dec
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
+                  <div className="font-semibold text-text-primary">
+                    Secondary Ed25519 (Kraken + Coinbase + Bitstamp)
+                  </div>
+                  <div className="text-text-muted">
+                    {truncateAddress(CONTRACTS.secondaryOracle, 5, 4)} · 8 dec ·
+                    24/7 cron
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-center text-text-muted">
+              <ArrowDown size={15} strokeWidth={2} absoluteStrokeWidth />
+            </div>
+
+            <div className="rounded-xl border border-accent-border bg-accent-subtle p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-text">
+                  <ShieldCheck size={14} strokeWidth={2} absoluteStrokeWidth />
+                  <span>Layer 2 · oracle-guard Circuit Breaker (Reusable)</span>
+                </span>
+                <span className="font-mono text-[11px] text-accent-text">
+                  {truncateAddress(CONTRACTS.oracleGuard, 5, 4)}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-[1.45] text-text-secondary">
+                Fault-tolerant SEP-40 reads (<code className="font-mono">try_lastprice</code>),
+                overflow-safe median normalized to{" "}
+                <code className="font-mono">10⁸</code>, outlier pruning on ≥3
+                feeds, quorum ≥ 2 fresh (≤900s), spread ≤ 200 bps, jump ≤ 10%.
+              </p>
+            </div>
+
+            <div className="flex justify-center text-text-muted">
+              <ArrowDown size={15} strokeWidth={2} absoluteStrokeWidth />
+            </div>
+
+            <div className="rounded-xl border border-success-border bg-success-subtle p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-text">
+                  <Lock size={14} strokeWidth={2} absoluteStrokeWidth />
+                  <span>Layer 3 · prediction-market (Native XLM SAC)</span>
+                </span>
+                <span className="font-mono text-[11px] text-success-text">
+                  {truncateAddress(CONTRACTS.predictionMarket, 5, 4)}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-[1.45] text-text-secondary">
+                Pre-bet &amp; settlement oracle gate, CEI token escrow (0.1 XLM
+                min stake), 1-sided 100% auto-refund, and oracle-fault-gated
+                1,800s emergency escape hatch.
+              </p>
+            </div>
+          </div>
         </section>
 
-        {/* Section 2: Architecture & Math */}
+        {/* Section 2: Reusable 6-Line Composable Rust SDK */}
+        <section
+          id="sdk"
+          className="scroll-mt-24 space-y-4 border-t border-separator pt-8"
+        >
+          <div className="flex items-center gap-2 text-text-primary">
+            <Code2
+              size={18}
+              strokeWidth={2}
+              absoluteStrokeWidth
+              className="text-accent-solid"
+            />
+            <h2 className="text-xl font-semibold tracking-[-0.015em]">
+              2. Plug Into <code className="font-mono text-lg">oracle-guard</code>{" "}
+              in 6 Lines of Rust
+            </h2>
+          </div>
+          <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
+            Any Stellar lending protocol, perpetual DEX, vault, or RWA product
+            can inherit OrbitGuard’s multi-oracle circuit breaker immediately by
+            importing our{" "}
+            <code className="font-mono text-xs text-text-primary">sep40</code>{" "}
+            client trait and pointing at{" "}
+            <code className="font-mono text-xs text-text-primary">
+              {truncateAddress(CONTRACTS.oracleGuard, 6, 6)}
+            </code>
+            :
+          </p>
+
+          <div className="rounded-xl border border-border-subtle bg-bg-rail p-4 text-text-inverse">
+            <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+              <span className="font-mono text-[11px] text-text-inverse-muted">
+                contracts/your-protocol/src/lib.rs · Soroban SDK v30
+              </span>
+              <button
+                type="button"
+                onClick={handleCopySdk}
+                className="pressable inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1 font-mono text-[11px] font-medium text-text-inverse hover:bg-white/20"
+              >
+                {copiedSdk ? (
+                  <Check size={12} strokeWidth={2} className="text-success-solid" />
+                ) : (
+                  <Copy size={12} strokeWidth={2} />
+                )}
+                <span>{copiedSdk ? "Copied" : "Copy Rust"}</span>
+              </button>
+            </div>
+            <pre className="overflow-x-auto font-mono text-xs leading-[1.65] text-text-inverse">
+              <code>{RUST_SDK_SNIPPET}</code>
+            </pre>
+          </div>
+        </section>
+
+        {/* Section 3: Architecture & Math */}
         <section
           id="architecture"
           className="scroll-mt-24 space-y-4 border-t border-separator pt-8"
@@ -149,69 +282,55 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               className="text-accent-solid"
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
-              2. Contract Architecture &amp; On-Chain Math
+              3. Contract Math &amp; V2 Security Hardening
             </h2>
           </div>
 
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
-            OrbitGuard splits responsibility across three modular Soroban Rust
-            contracts verified by 18 unit tests and deployed live on Stellar
-            Protocol 30 Testnet:
+            OrbitGuard V2 is verified by{" "}
+            <strong className="text-text-primary">
+              26 Rust unit &amp; security regression tests
+            </strong>{" "}
+            covering arithmetic overflow protection, archival TTL persistence,
+            outlier pruning, dust resistance, and emergency-refund anti-griefing:
           </p>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
-              <div className="font-mono text-xs font-semibold text-accent-text">
-                secondary-oracle
-              </div>
-              <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                SEP-40 oracle verifying on-chain Ed25519 signatures over{" "}
-                <code className="font-mono">
-                  (contract_id, asset, price, ts, nonce)
-                </code>{" "}
-                with strictly monotonic per-asset replay protection. Includes a
-                one-way <code className="font-mono">disable_lab_mode()</code>{" "}
-                seal for Mainnet.
-              </p>
+          <div className="overflow-x-auto rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-xs leading-[1.7] text-text-primary">
+            <div className="text-text-muted">
+              // 4 On-Chain Circuit-Breaker Invariants (oracle-guard V2)
             </div>
-            <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
-              <div className="font-mono text-xs font-semibold text-accent-text">
-                oracle-guard
-              </div>
-              <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                Queries ≥ 2 SEP-40 feeds (Reflector External + Secondary),
-                scales every reading to <code className="font-mono">10⁸</code>{" "}
-                decimals, computes the median, and halts if any of the 4
-                circuit-breaker invariants fail.
-              </p>
+            <div>1. Positivity:  price_i &gt; 0 &amp;&amp; timestamp_i &gt; 0</div>
+            <div>
+              2. Quorum+Age:  count(ledger_ts.saturating_sub(ts_i) &lt;={" "}
+              {GUARD_PARAMS.maxStalenessSecs}s) &gt;= {GUARD_PARAMS.minQuorum}
             </div>
-            <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
-              <div className="font-mono text-xs font-semibold text-accent-text">
-                prediction-market
-              </div>
-              <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                Escrows real Native XLM via SEP-41 SAC. Gates both{" "}
-                <code className="font-mono">place_bet</code> and{" "}
-                <code className="font-mono">settle</code> on{" "}
-                <code className="font-mono">oracle-guard</code>, auto-refunds
-                1-sided pools, and enforces a 900s emergency escape hatch.
-              </p>
+            <div>
+              3. Spread Gate: checked_mul(max_p - min_p, 10_000) / median_p &lt;={" "}
+              {GUARD_PARAMS.maxDeviationBps} bps (2.00%)
             </div>
-          </div>
-
-          <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-xs leading-[1.7] text-text-primary overflow-x-auto">
-            <div className="text-text-muted">// 4 On-Chain Circuit-Breaker Invariants (oracle-guard)</div>
-            <div>1. Positivity:  price_i &gt; 0</div>
-            <div>2. Quorum+Age:  count(ledger_ts.saturating_sub(ts_i) &lt;= {GUARD_PARAMS.maxStalenessSecs}s) &gt;= {GUARD_PARAMS.minQuorum}</div>
-            <div>3. Spread Gate: (max_p - min_p) * 10_000 / median_p &lt;= {GUARD_PARAMS.maxDeviationBps} bps (2.00%)</div>
-            <div>4. Jump Guard:  |median_p - last_accepted_p| * 10_000 / last_accepted_p &lt;= {GUARD_PARAMS.maxJumpBps} bps (10%)</div>
-            <div className="mt-2 text-text-muted">// Pari-Mutuel Settlement Math (0% Testnet fee, zero LP risk)</div>
-            <div>payout = user_winning_stake * (yes_pool + no_pool) / winning_pool</div>
-            <div>if yes_pool == 0 || no_pool == 0  =&gt;  status = Refunded (100% principal return)</div>
+            <div>
+              4. Jump Guard:  |median_p - last_accepted_p| * 10_000 /
+              last_accepted_p &lt;= {GUARD_PARAMS.maxJumpBps} bps (10%, updated
+              on accepted get_guarded_price)
+            </div>
+            <div className="mt-2 text-text-muted">
+              // Pari-Mutuel Settlement Math (0% Testnet fee, 0.1 XLM min stake)
+            </div>
+            <div>
+              payout = user_winning_stake * (yes_pool + no_pool) / winning_pool
+            </div>
+            <div>
+              if yes_pool == 0 || no_pool == 0 =&gt; status = Refunded (100%
+              principal return)
+            </div>
+            <div>
+              storage TTLs: instance &amp; persistent keys auto-extended to 30
+              days (518,400 ledgers) on every write
+            </div>
           </div>
         </section>
 
-        {/* Section 3: Why Error #14 & #15 Happen */}
+        {/* Section 4: Error Codes */}
         <section
           id="error-codes"
           className="scroll-mt-24 space-y-3 border-t border-separator pt-8"
@@ -224,21 +343,15 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               className="text-success-solid"
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
-              3. Why{" "}
-              <code className="font-mono text-lg">Error #14</code> &amp;{" "}
-              <code className="font-mono text-lg">Error #15</code> Revert (By
-              Design, Not a Bug)
+              4. Deterministic Fail-Closed Errors (
+              <code className="font-mono text-lg">#14–#17</code>)
             </h2>
           </div>
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
             OrbitGuard is intentionally{" "}
             <strong className="text-text-primary">fail-closed</strong>. Rather
             than silently degrading to a single oracle when a feed drops out or
-            diverges,{" "}
-            <code className="font-mono text-xs text-text-primary">
-              prediction-market
-            </code>{" "}
-            maps every guard fault to a deterministic Soroban contract error:
+            diverges, every invariant violation produces a typed Soroban error:
           </p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[540px] border-collapse text-left text-xs">
@@ -261,10 +374,9 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                     <strong className="text-text-primary">
                       Fail-closed quorum protection.
                     </strong>{" "}
-                    On Testnet, Reflector refreshes every ~5m while Secondary
-                    Oracle is updated on-demand; after 15m idle it trips cleanly
-                    so you never bet on 1 oracle. Click{" "}
-                    <strong>Sync Feed (Restore 2/2)</strong> to refresh.
+                    Our 24/7 Kraken/Coinbase/Bitstamp Ed25519 relayer refreshes
+                    every 8 minutes to keep all 3 feeds healthy; if paused or
+                    tested via Stale +30m, use 1-Click Sync or Clear Override.
                   </td>
                 </tr>
                 <tr>
@@ -278,8 +390,8 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                     <strong className="text-text-primary">
                       Active manipulation blocked.
                     </strong>{" "}
-                    Proves a spoofed oracle cannot settle a market to the wrong
-                    outcome. Clears automatically once feeds converge within
+                    Proves a spoofed oracle cannot corrupt betting or
+                    settlement. Clears immediately once feeds converge within
                     ≤200 bps.
                   </td>
                 </tr>
@@ -288,11 +400,29 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                     Guard #6 / Market #16
                   </td>
                   <td className="py-3 pr-4">
-                    Median jumped &gt; 1,000 bps (10%) vs last settlement
+                    Median jumped &gt; 1,000 bps (10%) vs last accepted price
                   </td>
                   <td className="py-3">
-                    Halts flash-crash or coordinated spike execution until
-                    verified or emergency refund grace period elapses.
+                    Halts flash-crash or coordinated spike execution within the
+                    900s intra-window jump horizon.
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-mono font-semibold text-accent-text whitespace-nowrap">
+                    Market #17 (V2)
+                  </td>
+                  <td className="py-3 pr-4">
+                    <code className="font-mono">trigger_emergency_refund</code>{" "}
+                    called while Oracle Guard is healthy
+                  </td>
+                  <td className="py-3">
+                    <strong className="text-text-primary">
+                      Winner anti-griefing shield.
+                    </strong>{" "}
+                    Prevents losing bettors from cancelling a valid settled
+                    outcome after the 1,800s grace window — callers must run{" "}
+                    <code className="font-mono">settle()</code> whenever feeds
+                    are healthy.
                   </td>
                 </tr>
               </tbody>
@@ -300,7 +430,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
         </section>
 
-        {/* Section 4: Market Continuity & Settlement Sustainability */}
+        {/* Section 5: Market Continuity & Settlement Sustainability */}
         <section
           id="continuity"
           className="scroll-mt-24 space-y-4 border-t border-separator pt-8"
@@ -313,63 +443,50 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               className="text-accent-solid"
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
-              4. Market Settlement, Continuity &amp; Economic Sustainability
+              5. Market Settlement, Continuity &amp; Economic Sustainability
             </h2>
           </div>
-          <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
-            A serious DeFi protocol must answer what happens after hackathon
-            day: how markets continuously open, stay live, settle reliably, and
-            protect users even if the founding team goes offline.
-          </p>
 
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
+              <h3 className="text-sm font-semibold text-text-primary">
+                24/7 Independent Ed25519 Relayer (Live Now)
+              </h3>
+              <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
+                Our automated relayer pulls live USD prices independently from{" "}
+                <strong className="text-text-primary">
+                  Kraken, Coinbase, and Bitstamp
+                </strong>
+                , computes their median, signs canonical XDR payloads with
+                Ed25519, and posts every 8 minutes — keeping real cross-exchange
+                spreads (~2–30 bps) live without ever mirroring Reflector.
+              </p>
+            </div>
+
             <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
               <h3 className="text-sm font-semibold text-text-primary">
                 Permissionless Settlement &amp; Keeper Bounties
               </h3>
               <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
                 <code className="font-mono">settle(market_id)</code> has zero
-                admin gate — any wallet or bot can settle an expired market. For
-                Mainnet sustainability, a modest configurable fee (e.g.{" "}
-                <strong className="text-text-primary">50 bps total</strong> from
-                the winning pool) splits between a{" "}
-                <strong className="text-text-primary">
-                  permissionless keeper settlement tip
-                </strong>{" "}
-                (covering Soroban gas + profit so independent bots race to
-                settle promptly) and protocol oracle operations.
+                admin gate. For Mainnet, a configurable 50 bps settlement fee
+                splits between permissionless settlement keepers (covering gas +
+                bounty so bots settle promptly at expiry) and multi-region
+                oracle infrastructure.
               </p>
             </div>
 
             <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
               <h3 className="text-sm font-semibold text-text-primary">
-                Autonomous Rolling Market Epochs
+                Outlier-Tolerant 3-of-5 Quorum (Already in V2 Math)
               </h3>
               <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                Instead of manual one-off listings, a scheduled Epoch Factory
-                deploys predictable recurring binary windows (
-                <code className="font-mono">15m</code>,{" "}
-                <code className="font-mono">1h</code>,{" "}
-                <code className="font-mono">24h</code>,{" "}
-                <code className="font-mono">7d</code>) struck at-the-money using
-                the current guarded median — keeping continuous trading volume
-                and liquidity cycling cleanly across epochs.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
-              <h3 className="text-sm font-semibold text-text-primary">
-                3-of-5 Decentralized Oracle Quorum
-              </h3>
-              <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                Upgrading from Testnet’s 2-of-2 quorum to a{" "}
-                <strong className="text-text-primary">
-                  3-of-5 independent SEP-40 quorum
-                </strong>{" "}
-                (Reflector External CEX/DEX, Reflector Stellar DEX, Pyth/Band
-                Stellar adapters, plus 2 independent bonded Ed25519 signers)
-                ensures any single feed downtime or spoof is automatically
-                dropped as an outlier without halting markets.
+                <code className="font-mono">oracle-guard</code> V2 already
+                supports up to 16 SEP-40 feeds with fault-tolerant{" "}
+                <code className="font-mono">try_lastprice()</code> and
+                inlier-cluster outlier pruning when ≥3 feeds are fresh — ready
+                to add Reflector DEX, Pyth, and additional bonded Ed25519
+                signers on Mainnet without redeploying!
               </p>
             </div>
 
@@ -378,19 +495,18 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                 Zero-Operator Escape Hatch Guarantee
               </h3>
               <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                Even in a worst-case catastrophe where all operators vanish and
-                all oracles freeze,{" "}
+                If all operators vanish and oracles stay tripped past{" "}
+                <code className="font-mono">expiry_time + 1,800s</code> (2×
+                staleness window),{" "}
                 <code className="font-mono">trigger_emergency_refund</code>{" "}
-                unlocks permissionlessly at{" "}
-                <code className="font-mono">expiry_time + 900s</code>. Every
-                user can independently claim 100% of their escrowed collateral
-                directly from Soroban.
+                unlocks permissionlessly so every bettor recovers 100%
+                principal.
               </p>
             </div>
           </div>
         </section>
 
-        {/* Section 5: Honest Limitations & What Can Be Improved */}
+        {/* Section 6: Honest Limitations & Exact Code Semantics */}
         <section
           id="limitations"
           className="scroll-mt-24 space-y-3 border-t border-separator pt-8"
@@ -403,37 +519,27 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               className="text-warning-solid"
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
-              5. Honest Engineering Audit: Current Gaps &amp; Planned
-              Improvements
+              6. Honest Engineering Audit: Current Trade-Offs &amp; Mainnet Path
             </h2>
           </div>
-          <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
-            We prefer transparent engineering over hype. Here are the exact
-            limitations in the current Protocol 30 Testnet build and how we will
-            close each before Mainnet:
-          </p>
 
           <ul className="max-w-[68ch] space-y-2.5 text-sm leading-[1.55] text-text-secondary">
             {[
               {
-                gap: "2-of-2 Testnet quorum pauses when Secondary Oracle ages >900s",
-                fix: "Deploy an automated multi-region Ed25519 keeper cron (every 3 minutes) and expand oracle-guard to a 3-of-5 SEP-40 quorum so a single stale feed never pauses betting.",
+                gap: "Spot-at-settle() price semantics vs exact historical price(expiry_time)",
+                fix: "Current V2 settles against the live guarded median at the moment settle() is called (after expiry_time). Phase 2 adds SEP-40 historical price(asset, expiry_time) consensus so settlement is 100% invariant to keeper delay.",
               },
               {
-                gap: "Chaos Lab override mode (lab_mode: true) is active on Testnet",
-                fix: "Mainnet deployment immediately executes the irreversible disable_lab_mode() call so temporary overrides are cryptographically impossible in production.",
+                gap: "2-of-2 Testnet quorum (Reflector + 1 independent Ed25519 relayer)",
+                fix: "Expand to 3-of-5 independent SEP-40 feeds on Mainnet (Reflector CEX/DEX, Reflector Stellar DEX, Pyth/Band adapters, and 2 bonded Ed25519 signers) utilizing V2’s already-shipped outlier-pruning quorum.",
               },
               {
-                gap: "Single-asset collateral (Native XLM SAC)",
-                fix: "Parameterize prediction-market per-market collateral token so traders can stake USDC / EURC SAC without XLM volatility exposure.",
+                gap: "Chaos Lab mode (lab_mode: true) is enabled on Testnet for judge demos",
+                fix: "Mainnet deployment executes the irreversible disable_lab_mode() call immediately after initialization, plus moves admin keys to a multi-sig timelock.",
               },
               {
-                gap: "Soroban storage TTL archival & portfolio indexing",
-                fix: "Add automated TTL extension keepers for active markets plus a Mercury / Horizon event indexer for instant historical P&L, leaderboards, and multi-market batch claiming.",
-              },
-              {
-                gap: "Formal security audit & invariant fuzzing",
-                fix: "Expand our 18 Rust unit tests with stateful Proptest fuzzing across extreme pool ratios, dust stakes, and timestamp edge cases, followed by an external Soroban audit.",
+                gap: "Single collateral asset (Native XLM SAC) on Testnet",
+                fix: "Parameterize collateral_token per market in Phase 2 so traders can settle in USDC / EURC SAC alongside Native XLM.",
               },
             ].map((item) => (
               <li
@@ -447,10 +553,10 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                     absoluteStrokeWidth
                     className="mt-0.5 shrink-0 text-warning-solid"
                   />
-                  <span>Current gap: {item.gap}</span>
+                  <span>Current trade-off: {item.gap}</span>
                 </div>
                 <p className="mt-1 pl-5.5 text-xs leading-[1.5] text-text-secondary">
-                  <strong className="text-text-primary">Improvement:</strong>{" "}
+                  <strong className="text-text-primary">Next step:</strong>{" "}
                   {item.fix}
                 </p>
               </li>
@@ -458,7 +564,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </ul>
         </section>
 
-        {/* Section 6: Post-Hackathon Roadmap */}
+        {/* Section 7: Post-Hackathon Roadmap */}
         <section
           id="roadmap"
           className="scroll-mt-24 space-y-4 border-t border-separator pt-8"
@@ -471,7 +577,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               className="text-success-solid"
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
-              6. Post-Hackathon Roadmap
+              7. Post-Hackathon Roadmap
             </h2>
           </div>
 
@@ -479,22 +585,22 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             {[
               {
                 phase: "Phase 1 · Live Now (Dec 2026)",
-                title: "Protocol 30 Testnet MVP & Attack Lab",
+                title: "Protocol 30 V2 Hardened Testnet & Attack Lab",
                 status: "SHIPPED",
                 points: [
-                  "3 modular Soroban contracts deployed & verified on Protocol 30 Testnet",
-                  "18 Rust unit tests + live +15% spoof revert proofs (#5 / #15)",
-                  "Live On-Chain Corridor Chart, 1-Click Judge Wallet, Light & Dark modes",
+                  "3 V2 Soroban contracts deployed with 30-day TTLs & 26 Rust security tests",
+                  "Live 24/7 independent Kraken/Coinbase/Bitstamp Ed25519 oracle relayer",
+                  "Interactive ±200 bps Corridor Chart, 1-Click Guided Attack Proof (#5/#15), Dark Mode",
                 ],
               },
               {
                 phase: "Phase 2 · Q1 2027",
-                title: "Autonomous Continuity & 3-of-5 Quorum",
+                title: "Historical Expiry Pricing & 3-of-5 Quorum",
                 status: "NEXT",
                 points: [
-                  "24/7 redundant Ed25519 oracle relayers + Reflector DEX + Pyth/Band feeds",
-                  "USDC & EURC SAC stablecoin collateral markets alongside Native XLM",
-                  "Automated rolling 15m / 1h / 24h epoch market factory + event indexer",
+                  "Historical SEP-40 price(asset, expiry_time) consensus at settlement",
+                  "USDC & EURC SAC stablecoin markets + autonomous 15m/1h/24h epoch factory",
+                  "Reflector Stellar DEX + Pyth/Band adapters activating V2 outlier pruning",
                 ],
               },
               {
@@ -502,19 +608,19 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                 title: "Mainnet Launch & Keeper Economy",
                 status: "PLANNED",
                 points: [
-                  "External Soroban smart-contract security audit + Proptest fuzz suite",
-                  "Mainnet deploy with permanent disable_lab_mode() seal",
-                  "Permissionless keeper settlement bounties & automated TTL maintenance",
+                  "External Soroban audit + Proptest stateful invariant fuzzing",
+                  "Mainnet deploy with irreversible disable_lab_mode() & multi-sig admin",
+                  "Permissionless keeper settlement bounties & Horizon/Mercury P&L indexer",
                 ],
               },
               {
                 phase: "Phase 4 · Q3 2027+",
-                title: "Composable oracle-guard SDK & Custom Markets",
+                title: "Open-Source oracle-guard Crate & RWA Markets",
                 status: "VISION",
                 points: [
-                  "Open-source Rust crate so any Stellar DeFi app plugs into oracle-guard",
-                  "Permissionless custom market creation (FX, commodities, RWA benchmarks)",
-                  "Multi-leg binary spreads & institutional API webhooks",
+                  "Published crates.io SDK for Stellar lending, perps, and structured vaults",
+                  "FX, commodities, and Stellar RWA binary spreads",
+                  "Institutional webhooks & SDK monitoring dashboards",
                 ],
               },
             ].map((item) => (
@@ -549,7 +655,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
 
           <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-[11px] text-text-muted break-all">
-            Verified Protocol 30 Testnet Contracts · Guard:{" "}
+            Verified Protocol 30 V2 Contracts · Guard:{" "}
             <span className="text-text-primary">{CONTRACTS.oracleGuard}</span> ·
             Market:{" "}
             <span className="text-text-primary">

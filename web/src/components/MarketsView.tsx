@@ -16,7 +16,11 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
-import type { SupportedAsset } from "@/lib/contracts";
+import {
+  GUARD_PARAMS,
+  SUPPORTED_ASSETS,
+  type SupportedAsset,
+} from "@/lib/contracts";
 import {
   calcEstimatedPayout,
   formatDuration,
@@ -26,16 +30,19 @@ import {
   parseXlmToStroops,
   truncateAddress,
 } from "@/lib/format";
-import type {
-  GuardSnapshot,
-  HistoricalPricePoint,
-  MarketRecord,
-  SecondaryOracleMeta,
-  UserPosition,
+import {
+  type GuardSnapshot,
+  type HistoricalPricePoint,
+  type MarketRecord,
+  type SecondaryOracleMeta,
+  type UserPosition,
+  getReflectorReading,
 } from "@/lib/soroban";
 import { MarketOracleChart } from "./MarketOracleChart";
 
 type FilterState = "all" | "open" | "locked" | "settled";
+
+const MIN_BET_STROOPS = 1_000_000n; // 0.1 XLM (matches V2 contract MIN_BET_STROOPS)
 
 interface MarketsViewProps {
   markets: MarketRecord[];
@@ -46,6 +53,7 @@ interface MarketsViewProps {
   historyByAsset: Partial<Record<SupportedAsset, HistoricalPricePoint[]>>;
   loadingChain: boolean;
   position: UserPosition | null;
+  positionsByMarket: Record<number, UserPosition>;
   walletConnected: boolean;
   busyAction: string | null;
   nowSecs: number;
@@ -65,7 +73,11 @@ interface MarketsViewProps {
 
 const QUICK_STAKES = ["5", "10", "25", "50"];
 
-function derivePhase(
+function isSupportedAsset(sym: string): sym is SupportedAsset {
+  return (SUPPORTED_ASSETS as readonly string[]).includes(sym);
+}
+
+export function deriveMarketPhase(
   m: MarketRecord,
   nowSecs: number
 ):
@@ -85,10 +97,37 @@ function derivePhase(
   return "open";
 }
 
+function phaseSortWeight(
+  m: MarketRecord,
+  phase: ReturnType<typeof deriveMarketPhase>
+): number {
+  const hasLiquidity = m.yesPool + m.noPool > 0n;
+  if (phase === "open" && hasLiquidity) return 0;
+  if (phase === "open") return 1;
+  if (phase === "expired" || phase === "emergency") return 2;
+  if (phase === "locked") return 3;
+  return 4;
+}
+
+function calcClaimable(m: MarketRecord, pos: UserPosition | undefined): bigint {
+  if (!pos || pos.claimed) return 0n;
+  const total = m.yesPool + m.noPool;
+  if (m.status === "Refunded") {
+    return pos.yesStake + pos.noStake;
+  }
+  if (m.status === "SettledYes" && pos.yesStake > 0n && m.yesPool > 0n) {
+    return (pos.yesStake * total) / m.yesPool;
+  }
+  if (m.status === "SettledNo" && pos.noStake > 0n && m.noPool > 0n) {
+    return (pos.noStake * total) / m.noPool;
+  }
+  return 0n;
+}
+
 function PhaseBadge({
   phase,
 }: {
-  phase: ReturnType<typeof derivePhase>;
+  phase: ReturnType<typeof deriveMarketPhase>;
 }) {
   if (phase === "open") {
     return (
@@ -110,7 +149,7 @@ function PhaseBadge({
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-accent-border bg-accent-subtle px-2.5 py-0.5 text-xs font-semibold text-accent-text whitespace-nowrap">
         <Scale size={11} strokeWidth={2} absoluteStrokeWidth />
-        {phase === "emergency" ? "Refund / Settle Ready" : "Ready to Settle"}
+        {phase === "emergency" ? "Settle / Refund Ready" : "Ready to Settle"}
       </span>
     );
   }
@@ -147,6 +186,7 @@ export function MarketsView({
   historyByAsset,
   loadingChain,
   position,
+  positionsByMarket,
   walletConnected,
   busyAction,
   nowSecs,
@@ -163,9 +203,19 @@ export function MarketsView({
   const [side, setSide] = useState<"Yes" | "No">("Yes");
   const [stakeInput, setStakeInput] = useState("10");
 
+  // Smart sort: Open with liquidity -> Open -> Ready/Locked -> Settled/Refunded
+  const sortedMarkets = useMemo(() => {
+    return [...markets].sort((a, b) => {
+      const wa = phaseSortWeight(a, deriveMarketPhase(a, nowSecs));
+      const wb = phaseSortWeight(b, deriveMarketPhase(b, nowSecs));
+      if (wa !== wb) return wa - wb;
+      return b.id - a.id;
+    });
+  }, [markets, nowSecs]);
+
   const filteredMarkets = useMemo(() => {
-    return markets.filter((m) => {
-      const phase = derivePhase(m, nowSecs);
+    return sortedMarkets.filter((m) => {
+      const phase = deriveMarketPhase(m, nowSecs);
       if (filter === "all") return true;
       if (filter === "open") return phase === "open";
       if (filter === "locked")
@@ -178,29 +228,36 @@ export function MarketsView({
         phase === "refunded"
       );
     });
-  }, [markets, filter, nowSecs]);
+  }, [sortedMarkets, filter, nowSecs]);
 
   const selectedMarket =
-    markets.find((m) => m.id === selectedMarketId) ?? filteredMarkets[0] ?? null;
+    markets.find((m) => m.id === selectedMarketId) ??
+    filteredMarkets[0] ??
+    null;
 
-  const selectedAsset = (selectedMarket?.asset === "BTC" ||
-  selectedMarket?.asset === "ETH"
-    ? selectedMarket.asset
-    : "XLM") as SupportedAsset;
-  const assetSnap = snapshotsByAsset[selectedAsset] ?? null;
-  const assetMeta = secondaryMetaByAsset[selectedAsset] ?? null;
-  const assetHistory = historyByAsset[selectedAsset] ?? [];
+  const selectedAsset: SupportedAsset | null =
+    selectedMarket && isSupportedAsset(selectedMarket.asset)
+      ? selectedMarket.asset
+      : null;
 
+  const assetSnap = selectedAsset ? (snapshotsByAsset[selectedAsset] ?? null) : null;
+  const assetMeta = selectedAsset
+    ? (secondaryMetaByAsset[selectedAsset] ?? null)
+    : null;
+  const assetHistory = selectedAsset ? (historyByAsset[selectedAsset] ?? []) : [];
+
+  const reflectorRef = getReflectorReading(assetSnap);
   const spotPrice =
     assetSnap && assetSnap.medianPrice > 0n
       ? assetSnap.medianPrice
-      : assetSnap?.readings[0]?.normalizedPrice ?? 0n;
+      : reflectorRef?.normalizedPrice ?? 0n;
 
   const selectedPhase = selectedMarket
-    ? derivePhase(selectedMarket, nowSecs)
+    ? deriveMarketPhase(selectedMarket, nowSecs)
     : null;
 
   const stakeStroops = parseXlmToStroops(stakeInput);
+  const stakeBelowMin = stakeStroops > 0n && stakeStroops < MIN_BET_STROOPS;
   const est = selectedMarket
     ? calcEstimatedPayout(
         stakeStroops,
@@ -211,26 +268,8 @@ export function MarketsView({
     : { payoutStroops: 0n, multiplier: 1 };
 
   const claimableStroops = useMemo(() => {
-    if (!selectedMarket || !position || position.claimed) return 0n;
-    const total = selectedMarket.yesPool + selectedMarket.noPool;
-    if (selectedMarket.status === "Refunded") {
-      return position.yesStake + position.noStake;
-    }
-    if (
-      selectedMarket.status === "SettledYes" &&
-      position.yesStake > 0n &&
-      selectedMarket.yesPool > 0n
-    ) {
-      return (position.yesStake * total) / selectedMarket.yesPool;
-    }
-    if (
-      selectedMarket.status === "SettledNo" &&
-      position.noStake > 0n &&
-      selectedMarket.noPool > 0n
-    ) {
-      return (position.noStake * total) / selectedMarket.noPool;
-    }
-    return 0n;
+    if (!selectedMarket || !position) return 0n;
+    return calcClaimable(selectedMarket, position);
   }, [selectedMarket, position]);
 
   const isStaleFault = Boolean(
@@ -239,6 +278,22 @@ export function MarketsView({
   const isSpreadFault = Boolean(
     assetSnap && !assetSnap.healthy && assetSnap.errorCode === 5
   );
+  const expectedMarketErrCode = isStaleFault
+    ? "14"
+    : isSpreadFault
+      ? "15"
+      : "16";
+
+  const showOracleFaultBanner = Boolean(
+    assetSnap &&
+      !assetSnap.healthy &&
+      selectedAsset &&
+      (selectedPhase === "open" ||
+        selectedPhase === "expired" ||
+        selectedPhase === "emergency")
+  );
+
+  const graceMins = Math.round(GUARD_PARAMS.defaultGracePeriodSecs / 60);
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
@@ -250,8 +305,8 @@ export function MarketsView({
               Binary options markets
             </h1>
             <p className="mt-1 text-sm text-text-secondary">
-              Zero-LP-risk pari-mutuel pools in real Testnet XLM with live
-              ±200 bps oracle corridor visualization.
+              Zero-LP-risk pari-mutuel pools in real Testnet XLM with live ±200
+              bps oracle corridor visualization.
             </p>
           </div>
 
@@ -266,8 +321,9 @@ export function MarketsView({
         </div>
 
         {/* Unique OrbitGuard Signature Chart for Selected Market */}
-        {selectedMarket ? (
+        {selectedMarket && selectedAsset ? (
           <MarketOracleChart
+            asset={selectedAsset}
             market={selectedMarket}
             history={assetHistory}
             snapshot={assetSnap}
@@ -306,7 +362,7 @@ export function MarketsView({
             })}
           </div>
           <span className="font-mono text-xs text-text-muted tabular">
-            0% protocol fee · XLM SAC
+            0% fee · Min 0.1 XLM · XLM SAC
           </span>
         </div>
 
@@ -317,13 +373,13 @@ export function MarketsView({
               No markets match this filter.
             </p>
             <p className="mt-1 text-xs text-text-secondary">
-              Switch back to All or deploy a fresh 3-minute Testnet market.
+              Switch back to All or deploy a fresh 60s Express Testnet market.
             </p>
           </div>
         ) : (
           <div className="space-y-3">
             {filteredMarkets.map((market) => {
-              const phase = derivePhase(market, nowSecs);
+              const phase = deriveMarketPhase(market, nowSecs);
               const total = market.yesPool + market.noPool;
               const yesPct =
                 total > 0n
@@ -340,14 +396,13 @@ export function MarketsView({
                   : "—";
               const isSelected = selectedMarket?.id === market.id;
 
-              const mAsset = (market.asset === "BTC" || market.asset === "ETH"
-                ? market.asset
-                : "XLM") as SupportedAsset;
-              const mSnap = snapshotsByAsset[mAsset];
+              const mAsset = isSupportedAsset(market.asset) ? market.asset : null;
+              const mSnap = mAsset ? snapshotsByAsset[mAsset] : undefined;
+              const mRefl = getReflectorReading(mSnap);
               const mSpot =
                 mSnap && mSnap.medianPrice > 0n
                   ? mSnap.medianPrice
-                  : mSnap?.readings[0]?.normalizedPrice ?? 0n;
+                  : mRefl?.normalizedPrice ?? 0n;
               const mDeltaPct =
                 mSpot > 0n && market.strikePrice > 0n
                   ? ((Number(mSpot) - Number(market.strikePrice)) /
@@ -361,6 +416,10 @@ export function MarketsView({
                     : mSpot < market.strikePrice
                   : null;
 
+              const mPos = positionsByMarket[market.id];
+              const mUserTotalStake = mPos ? mPos.yesStake + mPos.noStake : 0n;
+              const mClaimable = calcClaimable(market, mPos);
+
               const timeLabel =
                 phase === "open"
                   ? `Locks in ${formatDuration(market.lockTime - nowSecs)}`
@@ -369,8 +428,12 @@ export function MarketsView({
                     : phase === "expired"
                       ? "Awaiting settlement"
                       : phase === "emergency"
-                        ? "Grace elapsed · Refund ready"
-                        : `Settled at ${formatPrice8(market.settlementPrice, market.asset)}`;
+                        ? "Grace elapsed · Settle or refund"
+                        : phase === "refunded"
+                          ? market.settlementPrice > 0n
+                            ? `1-sided auto-refund (${formatPrice8(market.settlementPrice, market.asset)})`
+                            : "Refunded (100% principal returned)"
+                          : `Settled at ${formatPrice8(market.settlementPrice, market.asset)}`;
 
               return (
                 <button
@@ -424,13 +487,24 @@ export function MarketsView({
                             </span>
                           ) : null}
                         </div>
-                        <div className="mt-0.5 flex items-center gap-2 font-mono text-xs text-text-muted tabular">
-                          <Clock
-                            size={12}
-                            strokeWidth={1.75}
-                            absoluteStrokeWidth
-                          />
-                          <span>{timeLabel}</span>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs text-text-muted tabular">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock
+                              size={12}
+                              strokeWidth={1.75}
+                              absoluteStrokeWidth
+                            />
+                            <span>{timeLabel}</span>
+                          </span>
+                          {mClaimable > 0n ? (
+                            <span className="rounded-md bg-success-subtle px-1.5 py-0.5 text-[10.5px] font-semibold text-success-text">
+                              Claimable {formatXlm(mClaimable, 1)} XLM
+                            </span>
+                          ) : mUserTotalStake > 0n ? (
+                            <span className="rounded-md bg-accent-subtle px-1.5 py-0.5 text-[10.5px] font-semibold text-accent-text">
+                              Your stake {formatXlm(mUserTotalStake, 1)} XLM
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                     </div>
@@ -541,8 +615,8 @@ export function MarketsView({
               </div>
             </div>
 
-            {/* Fail-Closed Oracle Circuit Notice with 1-Click Recovery */}
-            {assetSnap && !assetSnap.healthy && selectedPhase === "open" ? (
+            {/* Fail-Closed Oracle Circuit Notice with 1-Click Recovery (Open, Expired, Emergency) */}
+            {showOracleFaultBanner && selectedAsset ? (
               <div className="mt-4 rounded-xl border border-danger-border bg-danger-subtle p-3.5">
                 <div className="flex items-start gap-2.5">
                   <ShieldAlert
@@ -554,15 +628,15 @@ export function MarketsView({
                   <div className="min-w-0 flex-1 text-xs leading-[1.45] text-danger-text">
                     <p className="font-semibold">
                       {isStaleFault
-                        ? `Fail-closed guard active (Error #14 · ${selectedAsset} secondary feed >900s old)`
+                        ? `Fail-closed guard active (Error #14 · ${selectedAsset} feed >900s old)`
                         : isSpreadFault
                           ? `Manipulation blocked (Error #15 · Spread >200 bps)`
-                          : `Oracle Guard tripped (Error #16 · Jump >10%)`}
+                          : `Jump guard tripped (Error #16 · Move >10%)`}
                     </p>
                     <p className="mt-1">
                       {isStaleFault
-                        ? "By design, OrbitGuard refuses single-oracle betting. Sync the Secondary Oracle below to restore 2/2 quorum instantly."
-                        : "Cross-feed deviation exceeded 2.00%. Clear the attack override in Chaos Lab before betting or settling."}
+                        ? "By design, OrbitGuard refuses single-oracle execution. Sync the Secondary Oracle below to restore 2/2 quorum instantly."
+                        : "Cross-feed deviation exceeded policy limits. Clear the attack override in Chaos Lab before betting or settling."}
                     </p>
                     <div className="mt-2.5 flex flex-wrap items-center gap-3">
                       {isStaleFault ? (
@@ -689,6 +763,12 @@ export function MarketsView({
                       XLM
                     </span>
                   </div>
+                  {stakeBelowMin ? (
+                    <p className="mt-1.5 text-xs text-danger-text">
+                      Minimum stake enforced on-chain is 0.1 XLM (prevents dust
+                      pool sabotage).
+                    </p>
+                  ) : null}
                 </div>
 
                 {/* Estimated Payout Readout */}
@@ -717,7 +797,7 @@ export function MarketsView({
                   >
                     <span>Connect 1-Click Testnet Judge Wallet to Bet</span>
                   </button>
-                ) : assetSnap && !assetSnap.healthy ? (
+                ) : assetSnap && !assetSnap.healthy && selectedAsset ? (
                   <div className="space-y-2">
                     {isStaleFault ? (
                       <button
@@ -750,7 +830,10 @@ export function MarketsView({
 
                     <button
                       type="button"
-                      disabled={busyAction !== null || stakeStroops <= 0n}
+                      disabled={
+                        busyAction !== null ||
+                        stakeStroops < MIN_BET_STROOPS
+                      }
                       onClick={() =>
                         onPlaceBet(selectedMarket.id, side, stakeStroops)
                       }
@@ -759,14 +842,16 @@ export function MarketsView({
                       <span>
                         {busyAction === "bet"
                           ? "Simulating Guard Revert…"
-                          : `Verify On-Chain Revert (Expect Error #${isStaleFault ? "14" : "15"})`}
+                          : `Verify On-Chain Revert (Expect Error #${expectedMarketErrCode})`}
                       </span>
                     </button>
                   </div>
                 ) : (
                   <button
                     type="button"
-                    disabled={busyAction !== null || stakeStroops <= 0n}
+                    disabled={
+                      busyAction !== null || stakeStroops < MIN_BET_STROOPS
+                    }
                     onClick={() =>
                       onPlaceBet(selectedMarket.id, side, stakeStroops)
                     }
@@ -806,39 +891,61 @@ export function MarketsView({
             {/* Expired / Emergency Settlement & Refund controls */}
             {selectedPhase === "expired" || selectedPhase === "emergency" ? (
               <div className="mt-4 space-y-2.5">
-                <button
-                  type="button"
-                  disabled={!walletConnected || busyAction !== null}
-                  onClick={() => onSettle(selectedMarket.id)}
-                  className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
-                >
-                  <Scale size={16} strokeWidth={2} absoluteStrokeWidth />
-                  <span>
-                    {busyAction === "settle"
-                      ? "Settling via Oracle Guard…"
-                      : "Settle Market via Oracle Guard"}
-                  </span>
-                </button>
-
-                {selectedPhase === "emergency" ? (
+                {!walletConnected ? (
                   <button
                     type="button"
-                    disabled={!walletConnected || busyAction !== null}
-                    onClick={() => onEmergencyRefund(selectedMarket.id)}
-                    className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl border border-warning-border bg-warning-subtle px-4 py-2.5 text-xs font-semibold text-warning-text hover:opacity-95 disabled:opacity-50"
+                    disabled={busyAction !== null}
+                    onClick={onConnectJudgeWallet}
+                    className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
                   >
-                    <AlertTriangle
-                      size={15}
-                      strokeWidth={2}
-                      absoluteStrokeWidth
-                    />
-                    <span>
-                      {busyAction === "refund"
-                        ? "Triggering Emergency Refund…"
-                        : "Trigger Permissionless Emergency Refund"}
-                    </span>
+                    <span>Connect 1-Click Judge Wallet to Settle</span>
                   </button>
-                ) : null}
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => onSettle(selectedMarket.id)}
+                      className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent-solid px-4 py-3 text-sm font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
+                    >
+                      <Scale size={16} strokeWidth={2} absoluteStrokeWidth />
+                      <span>
+                        {busyAction === "settle"
+                          ? "Settling via Oracle Guard…"
+                          : assetSnap && !assetSnap.healthy
+                            ? `Test Settlement Revert (Expect Error #${expectedMarketErrCode})`
+                            : "Settle Market via Oracle Guard"}
+                      </span>
+                    </button>
+
+                    {selectedPhase === "emergency" ? (
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() => onEmergencyRefund(selectedMarket.id)}
+                          className="pressable inline-flex w-full items-center justify-center gap-2 rounded-xl border border-warning-border bg-warning-subtle px-4 py-2.5 text-xs font-semibold text-warning-text hover:opacity-95 disabled:opacity-50"
+                        >
+                          <AlertTriangle
+                            size={15}
+                            strokeWidth={2}
+                            absoluteStrokeWidth
+                          />
+                          <span>
+                            {busyAction === "refund"
+                              ? "Triggering Emergency Refund…"
+                              : "Trigger Emergency Refund (Oracle-Fault Only)"}
+                          </span>
+                        </button>
+                        <p className="text-[11px] leading-[1.4] text-text-muted">
+                          V2 anti-griefing rule: after {graceMins}m grace,
+                          emergency refund executes only while Oracle Guard is
+                          tripped (healthy feeds revert with Error #17).
+                        </p>
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
             ) : null}
 
@@ -852,9 +959,11 @@ export function MarketsView({
                     Finalized outcome
                   </span>
                   <span className="font-mono text-text-secondary tabular">
-                    {selectedMarket.settlementPrice > 0n
-                      ? `Guarded price ${formatPrice8(selectedMarket.settlementPrice, selectedMarket.asset)}`
-                      : "100% Principal Refund"}
+                    {selectedPhase === "refunded"
+                      ? selectedMarket.settlementPrice > 0n
+                        ? `1-Sided Auto-Refund (${formatPrice8(selectedMarket.settlementPrice, selectedMarket.asset)})`
+                        : "100% Principal Refund"
+                      : `Guarded price ${formatPrice8(selectedMarket.settlementPrice, selectedMarket.asset)}`}
                   </span>
                 </div>
                 <div className="mt-1.5 font-mono text-xs text-text-muted tabular">
