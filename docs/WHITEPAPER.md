@@ -29,11 +29,9 @@ On-chain prediction markets and binary options suffer from a recurring catastrop
 ```rust
 use sep40::OracleGuardClient;
 use soroban_sdk::{Address, Env, Symbol};
-
 pub fn settle_safely(env: &Env, guard_id: &Address, asset: &Symbol) -> i128 {
     let guard = OracleGuardClient::new(env, guard_id);
-    // Reverts cleanly (#4 stale, #5 spread >200bps, #6 jump >10%)
-    guard.get_guarded_price(asset).price // Normalized 10^8 USD median
+    guard.get_guarded_price(asset).price // 10^8 USD median; reverts #4/#5/#6
 }
 ```
 
@@ -74,9 +72,10 @@ pub fn settle_safely(env: &Env, guard_id: &Address, asset: &Symbol) -> i128 {
 
 | Current V2 Testnet Trade-Off | Concrete Engineering Resolution |
 |---|---|
-| `settle()` reads the live guarded spot median at call time (after `expiry_time`) | Phase 2 adds historical SEP-40 `price(asset, expiry_time)` consensus so settlement is invariant to keeper delay |
-| 2-of-2 Testnet quorum (Reflector + 1 independent 3-exchange Ed25519 relayer) | Expand to 3-of-5 SEP-40 feeds on Mainnet activating V2's built-in outlier-pruning cluster |
-| `lab_mode: true` active for live judge attack demos on Testnet | Invoke irreversible `disable_lab_mode()` upon Mainnet deployment + move admin keys to multi-sig timelock |
+| `settle()` reads the live guarded spot median at call time (after `expiry_time`), and `trigger_emergency_refund()` activates on an unhealthy snapshot after `expiry_time + 1,800s` | Phase 2 adds historical SEP-40 `price(asset, expiry_time)` consensus, narrow settlement windows, and multi-sample sustained outage checks |
+| 2-of-2 Testnet quorum (Reflector + 1 independent 3-exchange Ed25519 relayer enforcing `>= 2` fresh sources & `<= 200 bps` source spread) | Expand to 3-of-5 SEP-40 feeds on Mainnet activating V2's built-in outlier-pruning cluster |
+| `lab_mode: true` permissionless on Testnet (V2 `disable_lab_mode()` blocks new overrides after clearing active ones); single testnet admin/relayer key | Mainnet deploys a dedicated non-lab V3 build (`__constructor`, `lastprice` gated by `lab_mode`, atomic clear on disable) with multisig + timelock admin and KMS-isolated signer/relayer keys |
+| Ephemeral Friendbot Judge Wallet stores burner secret in browser `sessionStorage`; 30d TTL bumps trigger on write paths | Judge Wallet is strictly Testnet-only (Mainnet uses Freighter/hardware wallets only); frontend `restorePreamble` recovers archived idle entries automatically |
 | Collateral limited to Native XLM SAC on Testnet | Support per-market SEP-41 collateral (USDC / EURC SAC) for stablecoin-denominated options |
 | 26 deterministic Rust unit & security regression tests | Add Proptest stateful invariant fuzzing + external Soroban smart-contract audit prior to Mainnet |
 

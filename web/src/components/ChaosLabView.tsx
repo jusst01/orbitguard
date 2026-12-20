@@ -195,11 +195,11 @@ export function ChaosLabView({
                 <span>1-Click Guided Attack Proof ({asset}/USD)</span>
               </div>
               <p className="mt-0.5 text-xs leading-[1.45] text-danger-text">
-                Automatically runs 3 real Protocol 30 steps: (1) inject +15%
-                spoof on-chain → (2) prove Guard{" "}
+                Runs 3 live Protocol 30 steps with automatic cleanup on error:
+                (1) inject +15% spoof on-chain → (2) simulation-verify Guard{" "}
                 <code className="font-mono">#5</code> &amp; Market{" "}
-                <code className="font-mono">#15</code> reverts → (3) clear back
-                to our live independent Ed25519 feed.
+                <code className="font-mono">#15</code> reverts against live
+                state → (3) clear back to our live independent Ed25519 feed.
               </p>
             </div>
             <button

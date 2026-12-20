@@ -203,7 +203,7 @@ export function MarketsView({
   const [side, setSide] = useState<"Yes" | "No">("Yes");
   const [stakeInput, setStakeInput] = useState("10");
 
-  // Smart sort: Open with liquidity -> Open -> Ready/Locked -> Settled/Refunded
+  // Smart sort: Open with liquidity -> Open -> Ready/Emergency -> Locked -> Settled/Refunded
   const sortedMarkets = useMemo(() => {
     return [...markets].sort((a, b) => {
       const wa = phaseSortWeight(a, deriveMarketPhase(a, nowSecs));
@@ -917,6 +917,11 @@ export function MarketsView({
                             : "Settle Market via Oracle Guard"}
                       </span>
                     </button>
+                    <p className="text-[11px] leading-[1.4] text-text-muted">
+                      Testnet V2 settles against the live guarded spot median at
+                      settlement call time (Phase 2 adds historical expiry
+                      pricing).
+                    </p>
 
                     {selectedPhase === "emergency" ? (
                       <div className="space-y-1.5">

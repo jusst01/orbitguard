@@ -205,13 +205,17 @@ export function OverviewView({
               <div>
                 <dt className="text-xs text-text-muted">Active Markets</dt>
                 <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
-                  {openCount} open · {settledCount} final
+                  {loadingChain && markets.length === 0
+                    ? "Syncing…"
+                    : `${openCount} open · ${settledCount} final`}
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-text-muted">Escrowed Volume</dt>
                 <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
-                  {formatXlm(totalPooledStroops, 1)} XLM
+                  {loadingChain && markets.length === 0
+                    ? "Syncing…"
+                    : `${formatXlm(totalPooledStroops, 1)} XLM`}
                 </dd>
               </div>
               <div>
@@ -227,7 +231,11 @@ export function OverviewView({
                 XLM Quorum:{" "}
                 <strong
                   className={
-                    xlmSnap?.healthy ? "text-success-text" : "text-danger-text"
+                    !xlmSnap
+                      ? "text-text-muted"
+                      : xlmSnap.healthy
+                        ? "text-success-text"
+                        : "text-danger-text"
                   }
                 >
                   {xlmSnap
@@ -334,7 +342,7 @@ export function OverviewView({
             {
               step: "Step 1",
               title: "Inspect live dual-feed quorum",
-              body: "View 21 on-chain Reflector SEP-40 records vs our independent 3-exchange Ed25519 feed inside the ±200 bps corridor.",
+              body: "View 20 on-chain Reflector SEP-40 records vs our independent 3-exchange Ed25519 feed inside the ±200 bps corridor.",
               action: "Open Markets",
               tab: "markets" as WorkspaceTab,
             },
@@ -348,7 +356,7 @@ export function OverviewView({
             {
               step: "Step 3",
               title: "Run 1-click guided attack proof",
-              body: "Inject a real +15% spoof on-chain and verify Soroban rejects BOTH oracle-guard (#5) and prediction-market (#15) live.",
+              body: "Inject a real +15% spoof on-chain and simulation-verify Soroban rejects BOTH oracle-guard (#5) and prediction-market (#15) against live state.",
               action: "Open Chaos Lab",
               tab: "chaos" as WorkspaceTab,
             },

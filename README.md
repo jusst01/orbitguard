@@ -89,8 +89,18 @@ Full deployment metadata, WASM hashes, live TTLs, and verified transaction hashe
 
 1. Open [https://orbitguard-jusst.vercel.app](https://orbitguard-jusst.vercel.app). Live Protocol 30 telemetry (`2/2 Healthy` via Reflector + our 24/7 independent Kraken/Coinbase/Bitstamp Ed25519 relayer) and the interactive **±200 bps Oracle Corridor Chart** load immediately above the fold — click **Preview +15% Attack** right on the landing page.
 2. Open **Markets** to inspect funded XLM, ETH, and BTC pools, or click **Create Market → 60s Express** (locks in 35s, expires in 60s) with the **1-Click Testnet Judge Wallet** (auto-funded via Friendbot).
-3. Switch to **Chaos Lab** and click **Run 1-Click +15% XLM Proof** to execute a live 3-step on-chain proof: inject `+15%` spoof → watch the secondary dot breach the `±200 bps` corridor & prove BOTH `oracle-guard (#5)` and `prediction-market (#15)` revert → clear back to the live Ed25519 feed.
-4. Inspect **Proofs** (persisted across reloads in `sessionStorage`) and **Docs** (including the 6-line copyable Rust `oracle-guard` SDK snippet).
+3. Switch to **Chaos Lab** and click **Run 1-Click +15% XLM Proof** to execute a live 3-step proof (with automatic cleanup on error): inject `+15%` spoof on-chain → watch the secondary dot breach the `±200 bps` corridor & simulation-verify BOTH `oracle-guard (#5)` and `prediction-market (#15)` revert against live spoofed state → clear back to the live Ed25519 feed.
+4. Inspect **Proofs** (persisted across tab reloads in `sessionStorage`, plus permanent on-chain V2 proof hashes) and **Docs** (including the copyable 6-line Rust `oracle-guard` SDK snippet).
+
+---
+
+## Honest Testnet Scope & Mainnet Hardening
+
+OrbitGuard V2 is explicitly scoped and audited as a **Stellar Protocol 30 Testnet** deployment:
+- **Permissionless Testnet Chaos Lab (`lab_mode: true`):** `set_lab_override` / `clear_lab_override` are intentionally permissionless on Testnet so any judge can trigger live manipulation proofs with the 1-Click Judge Wallet. Our background relayer auto-clears orphaned overrides lingering `>= 12 min` so abandoned demos never block subsequent judges. Mainnet deploys a dedicated non-lab V3 build (with `lastprice` gating `lab_mode` + atomic override clearing in `disable_lab_mode()`).
+- **Settlement & Emergency Refund Semantics:** `settle()` reads the live guarded spot median at settlement call time after `expiry_time`, and `trigger_emergency_refund()` unlocks after `expiry_time + 1,800s` if `inspect_feeds` is unhealthy at call time. Phase 2 adds SEP-40 historical `price(asset, expiry_time)` consensus, narrow settlement windows, and multi-sample sustained outage verification.
+- **2-of-2 Live Quorum & Relayer Safeguards:** Live Testnet uses `2-of-2` feeds (Reflector External + our independent 3-exchange Kraken/Coinbase/Bitstamp Ed25519 relayer enforcing `>= 2` fresh sources and `<= 200 bps` cross-exchange spread). Phase 2 expands to `3-of-5` feeds activating V2's built-in outlier pruning.
+- **Testnet Operational Keys & Judge Wallet:** Testnet uses a single admin/relayer keypair and stores the ephemeral Friendbot Judge Wallet secret in browser `sessionStorage` (strictly Testnet-only). Storage TTL extensions (`30d`) run on contract write paths alongside frontend `restorePreamble` recovery. Mainnet moves to `__constructor`, multisig + timelock admin, KMS-isolated signer/relayer keys, and external wallets only.
 
 ---
 

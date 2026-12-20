@@ -786,6 +786,9 @@ export function OrbitGuardApp() {
     setBusyAction("guided");
     setGuidedProof({ asset: targetAsset, stage: "injecting" });
 
+    let overrideInjected = false;
+    let overrideCleared = false;
+
     try {
       // Step 1: Inject real +15% spoof on-chain
       const now = Math.floor(Date.now() / 1000) + ledgerOffsetRef.current;
@@ -796,6 +799,7 @@ export function OrbitGuardApp() {
         spoofPrice8,
         now
       );
+      overrideInjected = true;
       recordSessionTx({
         label: `Guided Proof [1/3]: Inject +15% ${targetAsset} Spoof`,
         status: "confirmed",
@@ -812,16 +816,16 @@ export function OrbitGuardApp() {
         spreadBps: atkSnap?.spreadBps,
       });
 
-      // Step 2: Verify BOTH oracle-guard (#5) AND prediction-market (#15) revert on-chain
+      // Step 2: Verify BOTH oracle-guard (#5) AND prediction-market (#15) revert via live RPC simulation
       const proof = await runDualSimulation(
         targetAsset,
         afterInject?.recentMarkets ?? markets,
         activeW.publicKey
       );
       recordSessionTx({
-        label: `Guided Proof [2/3]: Verify Guard #${proof.code ?? 5} & Market #${proof.marketCheck?.code ?? 15}`,
+        label: `Guided Proof [2/3]: Simulation-Verify Guard #${proof.code ?? 5} & Market #${proof.marketCheck?.code ?? 15}`,
         status: "rejected",
-        detail: `Confirmed on-chain circuit breaker revert at ${atkSnap?.spreadBps ?? ">200"} bps spread.`,
+        detail: `Simulation-verified circuit breaker revert against live spoofed state at ${atkSnap?.spreadBps ?? ">200"} bps spread.`,
       });
 
       setGuidedProof({
@@ -838,6 +842,7 @@ export function OrbitGuardApp() {
 
       // Step 3: Clear override back to live independent Ed25519 feed
       const clearRes = await clearLabOverrideOnChain(activeW, targetAsset);
+      overrideCleared = true;
       recordSessionTx({
         label: `Guided Proof [3/3]: Clear ${targetAsset} Override`,
         status: "confirmed",
@@ -866,20 +871,42 @@ export function OrbitGuardApp() {
       pushToast({
         tone: "success",
         title: `Guided +15% Attack Proof Complete (${targetAsset})`,
-        detail: `Proved Guard #${proof.code ?? 5} & Market #${proof.marketCheck?.code ?? 15} reverts on-chain, then restored 2/2 Ed25519 quorum.`,
+        detail: `Injected +15% spoof on-chain, simulation-verified Guard #${proof.code ?? 5} & Market #${proof.marketCheck?.code ?? 15} reverts against live state, then restored 2/2 Ed25519 quorum.`,
         txHash: clearRes.hash,
       });
     } catch (err) {
       const decoded = decodeContractError(err, "oracle");
+      let cleanupNote = "";
+      if (overrideInjected && !overrideCleared) {
+        try {
+          const fallbackClear = await clearLabOverrideOnChain(
+            activeW,
+            targetAsset
+          );
+          overrideCleared = true;
+          recordSessionTx({
+            label: `Guided Proof Cleanup: Auto-Cleared ${targetAsset} Override`,
+            status: "confirmed",
+            txHash: fallbackClear.hash,
+            detail:
+              "Auto-restored live independent Ed25519 feed after mid-flight interruption.",
+          });
+          await refreshChainData();
+          cleanupNote = " Live feed was auto-restored.";
+        } catch {
+          cleanupNote =
+            " Auto-cleanup could not complete — click Clear Override in Chaos Lab to restore.";
+        }
+      }
       setGuidedProof({
         asset: targetAsset,
         stage: "error",
-        errorMessage: decoded.friendly,
+        errorMessage: `${decoded.friendly}${cleanupNote}`,
       });
       pushToast({
         tone: "danger",
         title: "Guided Attack Proof interrupted",
-        detail: decoded.friendly,
+        detail: `${decoded.friendly}${cleanupNote}`,
       });
     } finally {
       setBusyAction(null);

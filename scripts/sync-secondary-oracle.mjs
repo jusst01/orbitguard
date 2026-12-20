@@ -3,13 +3,16 @@
  * OrbitGuard Independent Ed25519 Secondary Oracle Relayer (Stellar Protocol 30 Testnet)
  *
  * Fetches independent live USD spot prices for XLM, BTC, and ETH from three
- * public exchanges (Kraken, Coinbase, Bitstamp), computes their median,
+ * public exchanges (Kraken, Coinbase, Bitstamp), enforces >= 2 fresh agreeing
+ * sources (<= 200 bps cross-exchange spread), computes their median,
  * queries the canonical on-chain signing payload from `secondary-oracle`,
  * signs with Ed25519 (`ORACLE_SIGNER_SECRET_HEX` from `.env.local`), and submits
  * `submit_signed_price` directly via `@stellar/stellar-sdk` (no Stellar CLI required).
  *
- * Leaves any active Chaos Lab temporary override intact unless `--clear-lab` is passed,
- * so background cron refreshes keep persistent Ed25519 storage fresh underneath judge demos.
+ * Leaves any active Chaos Lab temporary override intact during active judge demos
+ * (< 12 min), and automatically clears orphaned overrides lingering >= 12 min
+ * (or immediately if `--clear-lab` is passed) so abandoned spoofs never block
+ * subsequent judges.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -40,6 +43,14 @@ const NETWORK_PASSPHRASE =
   "Test SDF Network ; September 2015";
 const FRIENDBOT_URL = "https://friendbot.stellar.org";
 
+const ALLOWED_ASSETS = new Set(["XLM", "BTC", "ETH"]);
+const MIN_EXCHANGE_SOURCES = 2;
+const MAX_SOURCE_SPREAD_BPS = 200;
+const MAX_SOURCE_AGE_SECS = 300;
+const MAX_SOURCE_FUTURE_SKEW_SECS = 60;
+const DEFAULT_ORPHAN_LAB_CLEAR_SECS = 720; // 12 minutes
+const LAB_STATE_FILE = "/tmp/orbitguard-lab-override-state.json";
+
 const KRAKEN_PAIR_MAP = {
   XLM: "XXLMZUSD",
   BTC: "XXBTZUSD",
@@ -51,6 +62,40 @@ const BITSTAMP_PAIR_MAP = {
   BTC: "btcusd",
   ETH: "ethusd",
 };
+
+function calcSpreadBps(values) {
+  if (values.length < 2) return 0;
+  let min = values[0];
+  let max = values[0];
+  for (const v of values) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const med = medianBigInt(values);
+  if (med <= 0n) return Number.MAX_SAFE_INTEGER;
+  return Number(((max - min) * 10000n) / med);
+}
+
+function loadLabSeenState() {
+  try {
+    if (fs.existsSync(LAB_STATE_FILE)) {
+      return JSON.parse(fs.readFileSync(LAB_STATE_FILE, "utf8"));
+    }
+  } catch {
+    // ignore corrupt temp state
+  }
+  return {};
+}
+
+function saveLabSeenState(state) {
+  try {
+    fs.writeFileSync(LAB_STATE_FILE, JSON.stringify(state, null, 2) + "\n", {
+      mode: 0o600,
+    });
+  } catch (err) {
+    console.warn(`[warn] Failed to persist lab state file: ${err.message}`);
+  }
+}
 
 function loadEnvLocal() {
   const envPath = path.join(ROOT, ".env.local");
@@ -143,6 +188,19 @@ async function fetchIndependentPrices(assets) {
             `https://www.bitstamp.net/api/v2/ticker/${BITSTAMP_PAIR_MAP[sym]}/`
           )
             .then((d) => {
+              const nowSec = Math.floor(Date.now() / 1000);
+              const quoteTs = Number(d?.timestamp);
+              if (
+                Number.isFinite(quoteTs) &&
+                quoteTs > 0 &&
+                (nowSec - quoteTs > MAX_SOURCE_AGE_SECS ||
+                  quoteTs - nowSec > MAX_SOURCE_FUTURE_SKEW_SECS)
+              ) {
+                console.warn(
+                  `[warn] Bitstamp ${sym} quote rejected as stale/skewed (ts=${quoteTs}, now=${nowSec})`
+                );
+                return;
+              }
               const p8 = floatToPrice8(d?.last);
               if (p8) out[sym].push({ source: "bitstamp", price8: p8 });
             })
@@ -237,7 +295,15 @@ async function invokeContract(server, keypair, contractId, method, args) {
 async function ensureRelayerFunded(server, keypair) {
   try {
     await server.getAccount(keypair.publicKey());
-  } catch {
+  } catch (err) {
+    const msg = String(err?.message ?? err).toLowerCase();
+    const isNotFound =
+      msg.includes("not found") ||
+      msg.includes("404") ||
+      msg.includes("account not found");
+    if (!isNotFound) {
+      throw new Error(`RPC getAccount failed for relayer: ${err?.message ?? err}`);
+    }
     console.log(`[fund] Funding relayer ${keypair.publicKey()} via Friendbot…`);
     const res = await fetch(
       `${FRIENDBOT_URL}/?addr=${encodeURIComponent(keypair.publicKey())}`
@@ -256,6 +322,12 @@ async function main() {
   const deploy = loadDeploymentJson();
   const args = process.argv.slice(2);
   const clearLab = args.includes("--clear-lab");
+  const allowSingleSource = args.includes("--allow-single-source");
+  const allowCustomAsset = args.includes("--allow-custom-asset");
+  const orphanClearArg = args.find((a) => a.startsWith("--orphan-lab-secs="));
+  const orphanLabClearSecs = orphanClearArg
+    ? Number(orphanClearArg.split("=")[1])
+    : DEFAULT_ORPHAN_LAB_CLEAR_SECS;
   const posArgs = args.filter((a) => !a.startsWith("--"));
 
   const secretHex = env.ORACLE_SIGNER_SECRET_HEX;
@@ -283,63 +355,88 @@ async function main() {
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
 
+  if (!allowCustomAsset) {
+    const unknown = assets.filter((a) => !ALLOWED_ASSETS.has(a));
+    if (unknown.length > 0) {
+      throw new Error(
+        `Unsupported asset(s): ${unknown.join(", ")}. Allowed: ${[...ALLOWED_ASSETS].join(", ")}`
+      );
+    }
+  }
+
   const privKey = ed25519PrivateKeyFromSeedHex(secretHex);
   const relayerKp = Keypair.fromSecret(relayerSecret);
   const server = new rpc.Server(RPC_URL);
   await ensureRelayerFunded(server, relayerKp);
 
   const quotes = await fetchIndependentPrices(assets);
+  const labSeenState = loadLabSeenState();
   const results = [];
+  let failedCount = 0;
 
   for (const asset of assets) {
-    const sources = quotes[asset] || [];
-    if (sources.length === 0) {
-      console.error(`[ERR] ${asset}: no independent off-chain exchange prices available`);
-      continue;
-    }
+    try {
+      const sources = quotes[asset] || [];
+      const minRequired = allowSingleSource ? 1 : MIN_EXCHANGE_SOURCES;
+      if (sources.length < minRequired) {
+        console.error(
+          `[ERR] ${asset}: insufficient independent off-chain exchange sources (${sources.length}/${minRequired} required)`
+        );
+        failedCount++;
+        continue;
+      }
 
-    const price8 = medianBigInt(sources.map((s) => s.price8));
-    const ts = Math.floor(Date.now() / 1000);
+      const sourceSpreadBps = calcSpreadBps(sources.map((s) => s.price8));
+      if (sourceSpreadBps > MAX_SOURCE_SPREAD_BPS) {
+        console.error(
+          `[ERR] ${asset}: cross-exchange source spread ${sourceSpreadBps}bps exceeds ${MAX_SOURCE_SPREAD_BPS}bps sanity cap (${sources.map((s) => `${s.source}=${Number(s.price8) / 1e8}`).join(", ")})`
+        );
+        failedCount++;
+        continue;
+      }
 
-    const currentNonceRaw = await simulateRead(
-      server,
-      relayerKp.publicKey(),
-      secondaryId,
-      "nonce",
-      [nativeToScVal(asset, { type: "symbol" })]
-    );
-    const nextNonce = BigInt(currentNonceRaw ?? 0) + 1n;
+      const price8 = medianBigInt(sources.map((s) => s.price8));
+      const ts = Math.floor(Date.now() / 1000);
 
-    const payloadBytes = await simulateRead(
-      server,
-      relayerKp.publicKey(),
-      secondaryId,
-      "get_signing_payload",
-      [
-        nativeToScVal(asset, { type: "symbol" }),
-        nativeToScVal(price8, { type: "i128" }),
-        nativeToScVal(BigInt(ts), { type: "u64" }),
-        nativeToScVal(nextNonce, { type: "u64" }),
-      ]
-    );
-    const payloadBuf = Buffer.from(payloadBytes);
-    const signatureBuf = crypto.sign(null, payloadBuf, privKey);
+      const currentNonceRaw = await simulateRead(
+        server,
+        relayerKp.publicKey(),
+        secondaryId,
+        "nonce",
+        [nativeToScVal(asset, { type: "symbol" })]
+      );
+      const nextNonce = BigInt(currentNonceRaw ?? 0) + 1n;
 
-    const { hash } = await invokeContract(
-      server,
-      relayerKp,
-      secondaryId,
-      "submit_signed_price",
-      [
-        nativeToScVal(asset, { type: "symbol" }),
-        nativeToScVal(price8, { type: "i128" }),
-        nativeToScVal(BigInt(ts), { type: "u64" }),
-        nativeToScVal(nextNonce, { type: "u64" }),
-        nativeToScVal(signatureBuf, { type: "bytes" }),
-      ]
-    );
+      const payloadBytes = await simulateRead(
+        server,
+        relayerKp.publicKey(),
+        secondaryId,
+        "get_signing_payload",
+        [
+          nativeToScVal(asset, { type: "symbol" }),
+          nativeToScVal(price8, { type: "i128" }),
+          nativeToScVal(BigInt(ts), { type: "u64" }),
+          nativeToScVal(nextNonce, { type: "u64" }),
+        ]
+      );
+      const payloadBuf = Buffer.from(payloadBytes);
+      const signatureBuf = crypto.sign(null, payloadBuf, privKey);
 
-    if (clearLab) {
+      const { hash } = await invokeContract(
+        server,
+        relayerKp,
+        secondaryId,
+        "submit_signed_price",
+        [
+          nativeToScVal(asset, { type: "symbol" }),
+          nativeToScVal(price8, { type: "i128" }),
+          nativeToScVal(BigInt(ts), { type: "u64" }),
+          nativeToScVal(nextNonce, { type: "u64" }),
+          nativeToScVal(signatureBuf, { type: "bytes" }),
+        ]
+      );
+
+      // Protect active judge demos (< orphanLabClearSecs), but auto-clear orphaned overrides
       const isOverridden = await simulateRead(
         server,
         relayerKp.publicKey(),
@@ -347,51 +444,72 @@ async function main() {
         "is_lab_overridden",
         [nativeToScVal(asset, { type: "symbol" })]
       );
+      let labAction = "none";
       if (isOverridden) {
-        await invokeContract(server, relayerKp, secondaryId, "clear_lab_override", [
-          new Address(relayerKp.publicKey()).toScVal(),
-          nativeToScVal(asset, { type: "symbol" }),
-        ]);
+        const firstSeen = Number(labSeenState[asset] ?? 0);
+        const ageSecs = firstSeen > 0 ? ts - firstSeen : 0;
+        if (clearLab || (orphanLabClearSecs > 0 && firstSeen > 0 && ageSecs >= orphanLabClearSecs)) {
+          await invokeContract(server, relayerKp, secondaryId, "clear_lab_override", [
+            new Address(relayerKp.publicKey()).toScVal(),
+            nativeToScVal(asset, { type: "symbol" }),
+          ]);
+          delete labSeenState[asset];
+          labAction = clearLab ? "cleared(--clear-lab)" : `auto-cleared(orphan=${ageSecs}s)`;
+        } else if (!firstSeen) {
+          labSeenState[asset] = ts;
+          labAction = "active-demo-kept";
+        } else {
+          labAction = `active-demo-kept(${ageSecs}s)`;
+        }
+      } else if (labSeenState[asset]) {
+        delete labSeenState[asset];
       }
-    }
 
-    let guardSummary = null;
-    if (guardId) {
-      try {
-        const snap = await simulateRead(
-          server,
-          relayerKp.publicKey(),
-          guardId,
-          "inspect_feeds",
-          [nativeToScVal(asset, { type: "symbol" })]
-        );
-        guardSummary = {
-          healthy: Boolean(snap?.healthy),
-          errorCode: Number(snap?.error_code ?? 0),
-          spreadBps: Number(snap?.spread_bps ?? 0),
-          freshCount: Number(snap?.fresh_count ?? 0),
-        };
-      } catch (err) {
-        guardSummary = { error: err.message };
+      let guardSummary = null;
+      if (guardId) {
+        try {
+          const snap = await simulateRead(
+            server,
+            relayerKp.publicKey(),
+            guardId,
+            "inspect_feeds",
+            [nativeToScVal(asset, { type: "symbol" })]
+          );
+          guardSummary = {
+            healthy: Boolean(snap?.healthy),
+            errorCode: Number(snap?.error_code ?? 0),
+            spreadBps: Number(snap?.spread_bps ?? 0),
+            freshCount: Number(snap?.fresh_count ?? 0),
+          };
+        } catch (err) {
+          guardSummary = { error: err.message };
+        }
       }
-    }
 
-    const row = {
-      asset,
-      sources: sources.map((s) => `${s.source}=${(Number(s.price8) / 1e8).toFixed(asset === "XLM" ? 5 : 2)}`),
-      medianPrice8: price8.toString(),
-      ts,
-      nonce: nextNonce.toString(),
-      txHash: hash,
-      guard: guardSummary,
-    };
-    results.push(row);
-    console.log(
-      `[OK] ${new Date().toISOString()} ${asset} median=${(Number(price8) / 1e8).toFixed(asset === "XLM" ? 5 : 2)} (${row.sources.join(", ")}) nonce=${nextNonce} tx=${hash.slice(0, 12)}… guard=${guardSummary ? `${guardSummary.healthy ? "HEALTHY" : `ERR#${guardSummary.errorCode}`} ${guardSummary.spreadBps}bps` : "n/a"}`
-    );
+      const row = {
+        asset,
+        sources: sources.map((s) => `${s.source}=${(Number(s.price8) / 1e8).toFixed(asset === "XLM" ? 5 : 2)}`),
+        sourceSpreadBps,
+        medianPrice8: price8.toString(),
+        ts,
+        nonce: nextNonce.toString(),
+        txHash: hash,
+        labAction,
+        guard: guardSummary,
+      };
+      results.push(row);
+      console.log(
+        `[OK] ${new Date().toISOString()} ${asset} median=${(Number(price8) / 1e8).toFixed(asset === "XLM" ? 5 : 2)} (${row.sources.join(", ")}; srcSpread=${sourceSpreadBps}bps) nonce=${nextNonce} tx=${hash.slice(0, 12)}… lab=${labAction} guard=${guardSummary ? `${guardSummary.healthy ? "HEALTHY" : `ERR#${guardSummary.errorCode}`} ${guardSummary.spreadBps}bps` : "n/a"}`
+      );
+    } catch (err) {
+      failedCount++;
+      console.error(`[ERR] ${new Date().toISOString()} ${asset} update failed: ${err?.message ?? err}`);
+    }
   }
 
-  if (results.length === 0) {
+  saveLabSeenState(labSeenState);
+
+  if (results.length === 0 || failedCount > 0) {
     process.exit(1);
   }
 }

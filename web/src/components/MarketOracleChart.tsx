@@ -432,9 +432,11 @@ export function MarketOracleChart({
             className={`mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-semibold tabular ${
               isBreach || isLiveJumpFault
                 ? "text-danger-text"
-                : snapshot?.healthy
-                  ? "text-success-text"
-                  : "text-warning-text"
+                : !snapshot
+                  ? "text-text-muted"
+                  : snapshot.healthy
+                    ? "text-success-text"
+                    : "text-warning-text"
             }`}
           >
             {isBreach ? (
@@ -450,7 +452,12 @@ export function MarketOracleChart({
                 <ShieldAlert size={13} strokeWidth={2} absoluteStrokeWidth />
                 <span>Jump Guard (#16)</span>
               </>
-            ) : snapshot?.healthy ? (
+            ) : !snapshot ? (
+              <>
+                <Activity size={13} strokeWidth={2} absoluteStrokeWidth />
+                <span>Syncing…</span>
+              </>
+            ) : snapshot.healthy ? (
               <>
                 <ShieldCheck size={13} strokeWidth={2} absoluteStrokeWidth />
                 <span>{displayedSpreadBps} bps · Locked</span>

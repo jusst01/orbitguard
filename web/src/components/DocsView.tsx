@@ -37,11 +37,9 @@ const TOC_ITEMS = [
 
 const RUST_SDK_SNIPPET = `use sep40::OracleGuardClient;
 use soroban_sdk::{Address, Env, Symbol};
-
 pub fn settle_safely(env: &Env, guard_id: &Address, asset: &Symbol) -> i128 {
     let guard = OracleGuardClient::new(env, guard_id);
-    // Reverts cleanly (#4 stale, #5 spread >200bps, #6 jump >10%)
-    guard.get_guarded_price(asset).price // Normalized 10^8 USD median
+    guard.get_guarded_price(asset).price // 10^8 USD median; reverts #4/#5/#6
 }`;
 
 export function DocsView({ onNavigate }: DocsViewProps) {
@@ -526,16 +524,20 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           <ul className="max-w-[68ch] space-y-2.5 text-sm leading-[1.55] text-text-secondary">
             {[
               {
-                gap: "Spot-at-settle() price semantics vs exact historical price(expiry_time)",
-                fix: "Current V2 settles against the live guarded median at the moment settle() is called (after expiry_time). Phase 2 adds SEP-40 historical price(asset, expiry_time) consensus so settlement is 100% invariant to keeper delay.",
+                gap: "Spot-at-settle() price semantics & single-snapshot emergency refund",
+                fix: "Current V2 settles against the live guarded spot median when settle() is called after expiry_time, and trigger_emergency_refund() unlocks after expiry_time + 1,800s if inspect_feeds is unhealthy at call time. Phase 2 adds SEP-40 historical price(asset, expiry_time) consensus, narrow settlement windows, and multi-sample sustained outage checks.",
               },
               {
-                gap: "2-of-2 Testnet quorum (Reflector + 1 independent Ed25519 relayer)",
+                gap: "2-of-2 Testnet quorum (Reflector + 1 independent 3-exchange Ed25519 relayer)",
                 fix: "Expand to 3-of-5 independent SEP-40 feeds on Mainnet (Reflector CEX/DEX, Reflector Stellar DEX, Pyth/Band adapters, and 2 bonded Ed25519 signers) utilizing V2’s already-shipped outlier-pruning quorum.",
               },
               {
-                gap: "Chaos Lab mode (lab_mode: true) is enabled on Testnet for judge demos",
-                fix: "Mainnet deployment executes the irreversible disable_lab_mode() call immediately after initialization, plus moves admin keys to a multi-sig timelock.",
+                gap: "Permissionless Testnet Chaos Lab (lab_mode: true) & single testnet admin/relayer key",
+                fix: "On Testnet, set_lab_override/clear_lab_override are intentionally permissionless for Judge Wallet demos (disable_lab_mode() blocks new overrides after active overrides are cleared). Mainnet deploys a dedicated non-lab V3 build using __constructor, multisig + timelock admin, and KMS-isolated signer/relayer keys.",
+              },
+              {
+                gap: "Testnet Judge Wallet sessionStorage & write-path storage TTL extensions",
+                fix: "The 1-Click Testnet Judge Wallet stores an ephemeral Friendbot testnet burner secret in browser sessionStorage (strictly Testnet-only; Mainnet supports external wallets such as Freighter only). 30-day storage TTL bumps trigger on write paths plus automatic frontend restorePreamble recovery.",
               },
               {
                 gap: "Single collateral asset (Native XLM SAC) on Testnet",
