@@ -39,6 +39,7 @@ import {
   getReflectorReading,
 } from "@/lib/soroban";
 import { MarketOracleChart } from "./MarketOracleChart";
+import { BorderBeam, NumberTicker, SpotlightCard } from "./ui/TelemetryPrimitives";
 
 type FilterState = "all" | "open" | "locked" | "settled";
 
@@ -72,6 +73,44 @@ interface MarketsViewProps {
 }
 
 const QUICK_STAKES = ["5", "10", "25", "50"];
+
+function poolMultiplier(total: bigint, side: bigint) {
+  if (!side) return "—";
+  const hundredths = (total * 100n + side / 2n) / side;
+  return `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, "0")}×`;
+}
+
+function LiquiditySplit({ yesPool, noPool }: Pick<MarketRecord, "yesPool" | "noPool">) {
+  const total = yesPool + noPool;
+  if (total === 0n) {
+    return (
+      <div className="mt-4 text-xs text-text-secondary">
+        No liquidity · Implied odds unavailable
+        <div className="mt-2 h-2 rounded-full bg-bg-sunken" />
+      </div>
+    );
+  }
+
+  // Round once in tenths of a percent; only convert the bounded result.
+  const yes = Number((yesPool * 1000n + total / 2n) / total);
+  const no = 1000 - yes;
+  return (
+    <div className="mt-4 font-mono tabular">
+      <div className="flex items-center justify-between gap-1 text-sm font-semibold">
+        <span className="text-success-text">YES <NumberTicker value={`${yes / 10}%`} /></span>
+        <span className="text-center font-sans text-xs font-medium text-text-secondary">Implied odds</span>
+        <span className="text-danger-text">NO <NumberTicker value={`${no / 10}%`} /></span>
+      </div>
+      <div aria-hidden="true" className="my-2 flex h-2 overflow-hidden rounded-full bg-danger-solid">
+        <div className="bg-success-solid motion-safe:transition-[width]" style={{ width: `${yes / 10}%` }} />
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-xs text-text-secondary [overflow-wrap:anywhere]">
+        <span>{formatXlm(yesPool, 1)} XLM · {poolMultiplier(total, yesPool)}</span>
+        <span className="text-right">{formatXlm(noPool, 1)} XLM · {poolMultiplier(total, noPool)}</span>
+      </div>
+    </div>
+  );
+}
 
 function isSupportedAsset(sym: string): sym is SupportedAsset {
   return (SUPPORTED_ASSETS as readonly string[]).includes(sym);
@@ -381,19 +420,8 @@ export function MarketsView({
             {filteredMarkets.map((market) => {
               const phase = deriveMarketPhase(market, nowSecs);
               const total = market.yesPool + market.noPool;
-              const yesPct =
-                total > 0n
-                  ? Math.round((Number(market.yesPool) / Number(total)) * 100)
-                  : 50;
-              const noPct = 100 - yesPct;
-              const yesMult =
-                market.yesPool > 0n
-                  ? (Number(total) / Number(market.yesPool)).toFixed(2)
-                  : "—";
-              const noMult =
-                market.noPool > 0n
-                  ? (Number(total) / Number(market.noPool)).toFixed(2)
-                  : "—";
+              const countdown = phase === "open" || phase === "locked";
+              const remaining = (phase === "open" ? market.lockTime : market.expiryTime) - nowSecs;
               const isSelected = selectedMarket?.id === market.id;
 
               const mAsset = isSupportedAsset(market.asset) ? market.asset : null;
@@ -422,9 +450,9 @@ export function MarketsView({
 
               const timeLabel =
                 phase === "open"
-                  ? `Locks in ${formatDuration(market.lockTime - nowSecs)}`
+                  ? `Locks in ${formatDuration(remaining)}`
                   : phase === "locked"
-                    ? `Settles in ${formatDuration(market.expiryTime - nowSecs)}`
+                    ? `Expires in ${formatDuration(remaining)}`
                     : phase === "expired"
                       ? "Awaiting settlement"
                       : phase === "emergency"
@@ -436,14 +464,19 @@ export function MarketsView({
                           : `Settled at ${formatPrice8(market.settlementPrice, market.asset)}`;
 
               return (
-                <button
+                <SpotlightCard
                   key={market.id}
-                  type="button"
-                  onClick={() => onSelectMarket(market)}
-                  className={`surface-card surface-card-interactive pressable block w-full rounded-2xl p-4 text-left ${
+                  className={`surface-card surface-card-interactive relative rounded-2xl ${
                     isSelected ? "ring-2 ring-accent-solid" : ""
                   }`}
                 >
+                  {isSelected && <BorderBeam />}
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectMarket(market)}
+                    className="pressable block w-full rounded-2xl p-4 text-left focus-visible:outline-offset-[-3px]"
+                  >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-bg-sunken font-mono text-xs font-semibold text-text-primary tabular">
@@ -488,7 +521,11 @@ export function MarketsView({
                           ) : null}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs text-text-muted tabular">
-                          <span className="inline-flex items-center gap-1">
+                          <span className={`inline-flex items-center gap-1 ${countdown
+                            ? `whitespace-nowrap rounded-md border px-2 py-1 font-semibold ${remaining <= 60
+                              ? "border-warning-border bg-warning-subtle text-warning-text"
+                              : "border-accent-border bg-accent-subtle text-accent-text"}`
+                            : "text-text-secondary"}`}>
                             <Clock
                               size={12}
                               strokeWidth={1.75}
@@ -517,30 +554,9 @@ export function MarketsView({
                     </div>
                   </div>
 
-                  {/* Pari-mutuel pool bar */}
-                  <div className="mt-3.5">
-                    <div className="flex items-baseline justify-between gap-2 font-mono text-[11px] tabular sm:text-xs">
-                      <span className="font-medium text-success-text">
-                        YES {yesPct}% · {formatXlm(market.yesPool, 1)} XLM (
-                        {yesMult}×)
-                      </span>
-                      <span className="text-right font-medium text-danger-text">
-                        NO {noPct}% · {formatXlm(market.noPool, 1)} XLM (
-                        {noMult}×)
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-bg-sunken">
-                      <div
-                        className="bg-success-solid transition-[width] duration-300"
-                        style={{ width: `${yesPct}%` }}
-                      />
-                      <div
-                        className="bg-danger-solid transition-[width] duration-300"
-                        style={{ width: `${noPct}%` }}
-                      />
-                    </div>
-                  </div>
-                </button>
+                    <LiquiditySplit yesPool={market.yesPool} noPool={market.noPool} />
+                  </button>
+                </SpotlightCard>
               );
             })}
           </div>

@@ -372,3 +372,95 @@ a:focus-visible {
     transform: none;
   }
 }
+
+/* Telemetry: static first, motion only by opt-in media query. */
+.telemetry-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.telemetry-card::before,
+.telemetry-grid,
+.telemetry-rim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.telemetry-grid {
+  width: 100%;
+  height: 100%;
+  color: var(--chart-line);
+  opacity: 0.36;
+  background-image:
+    linear-gradient(var(--chart-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--chart-grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at 50% 50%, black 28%, transparent 76%);
+}
+
+.telemetry-signal { color: var(--color-accent-text); }
+.telemetry-signal[data-tone="breach"] { color: var(--color-danger-text); }
+
+@property --telemetry-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.telemetry-rim {
+  padding: 2px;
+  background: conic-gradient(from var(--telemetry-angle), transparent 72%, currentColor 99%, transparent);
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+
+.telemetry-reading { display: inline-block; }
+.telemetry-flow {
+  display: block;
+  width: 100%;
+  font: 600 16px var(--font-sans);
+  text-anchor: middle;
+  fill: var(--color-text-primary);
+}
+
+.telemetry-flow rect {
+  fill: var(--color-bg-surface);
+  stroke: var(--color-border-default);
+}
+
+.telemetry-flow .telemetry-gate {
+  fill: var(--color-accent-subtle);
+  stroke: currentColor;
+}
+
+.telemetry-flow[data-tone="breach"] .telemetry-gate { fill: var(--color-danger-subtle); }
+.telemetry-state { fill: currentColor; font-family: var(--font-mono); }
+.telemetry-flow path { fill: none; stroke: var(--color-border-strong); stroke-width: 2; }
+.telemetry-flow .telemetry-arrow,
+.telemetry-flow .telemetry-packet { stroke: currentColor; }
+
+@keyframes telemetry-orbit { to { --telemetry-angle: 360deg; } }
+@keyframes telemetry-transmit { to { stroke-dashoffset: -100; } }
+@keyframes telemetry-tick { from { opacity: 0.55; transform: translateY(0.16em); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .telemetry-rim { animation: telemetry-orbit 6s linear infinite; }
+  .telemetry-reading { animation: telemetry-tick 200ms var(--ease-out); }
+  .telemetry-packet {
+    stroke-dasharray: 24 76;
+    animation: telemetry-transmit 1.6s linear infinite;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .telemetry-card::before {
+    content: "";
+    z-index: -1;
+    opacity: 0;
+    background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), var(--chart-corridor-fill), transparent);
+    transition: opacity 180ms var(--ease-out);
+  }
+  .telemetry-card:hover::before { opacity: 1; }
+}

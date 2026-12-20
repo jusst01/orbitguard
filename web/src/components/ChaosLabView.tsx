@@ -36,6 +36,7 @@ import {
   getReflectorReading,
   getSecondaryReading,
 } from "@/lib/soroban";
+import { BorderBeam, NumberTicker, SpotlightCard } from "./ui/TelemetryPrimitives";
 import { MarketOracleChart } from "./MarketOracleChart";
 
 export interface SimulationProofResult {
@@ -124,6 +125,24 @@ export function ChaosLabView({
   const activeGuided =
     guidedProof && guidedProof.asset === asset ? guidedProof : null;
 
+  const stage = activeGuided?.stage ?? "idle";
+  const running = stage === "injecting" || stage === "verifying" || stage === "restoring";
+  const captured = activeGuided?.spreadBps;
+  const spread = captured ?? snapshot?.spreadBps;
+  const ceiling = GUARD_PARAMS.maxDeviationBps;
+  const range = 1366;
+  const limitPosition = `${(ceiling / range) * 100}%`;
+  const breach = spread != null && spread > ceiling;
+  const steps = [
+    { label: "Inject +15%", phase: "injecting", tx: activeGuided?.injectTx,
+      complete: Boolean(activeGuided?.injectTx), detail: "Injected" },
+    { label: "Simulate reverts", phase: "verifying",
+      complete: activeGuided?.guardCode === 5 && activeGuided.marketCode === 15,
+      detail: "Guard #5 · Market #15" },
+    { label: "Clear override", phase: "restoring", tx: activeGuided?.clearTx,
+      complete: Boolean(activeGuided?.clearTx) || stage === "done", detail: "Cleared" },
+  ];
+
   async function handleCustomSubmit(e: React.FormEvent) {
     e.preventDefault();
     setCustomError(null);
@@ -186,21 +205,14 @@ export function ChaosLabView({
           </div>
         </div>
 
-        {/* 1-Click Guided Attack Proof Bar */}
-        <div className="mt-5 rounded-xl border border-danger-border bg-danger-subtle p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <SpotlightCard className="relative mt-5 overflow-hidden rounded-xl border border-border-default bg-bg-sunken p-4 sm:p-5">
+          {running && <BorderBeam />}
+          <div className="relative flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-1.5 text-sm font-semibold text-danger-text">
-                <Zap size={15} strokeWidth={2} absoluteStrokeWidth />
-                <span>1-Click Guided Attack Proof ({asset}/USD)</span>
+              <div className="flex items-center gap-2 font-mono text-xs text-danger-text">
+                <Zap size={14} /> Guided Attack Proof · {asset}/USD
               </div>
-              <p className="mt-0.5 text-xs leading-[1.45] text-danger-text">
-                Runs 3 live Protocol 30 steps with automatic cleanup on error:
-                (1) inject +15% spoof on-chain → (2) simulation-verify Guard{" "}
-                <code className="font-mono">#5</code> &amp; Market{" "}
-                <code className="font-mono">#15</code> reverts against live
-                state → (3) clear back to our live independent Ed25519 feed.
-              </p>
+              <h3 className="mt-1 text-lg font-semibold text-text-primary">Live Threat Telemetry Console</h3>
             </div>
             <button
               type="button"
@@ -218,82 +230,66 @@ export function ChaosLabView({
               </span>
             </button>
           </div>
-
-          {activeGuided && activeGuided.stage !== "idle" ? (
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-danger-border/40 pt-3 sm:grid-cols-3">
-              {[
-                {
-                  step: "1. Inject +15% Spoof",
-                  done: Boolean(activeGuided.injectTx),
-                  active: activeGuided.stage === "injecting",
-                  tx: activeGuided.injectTx,
-                  note: activeGuided.spreadBps
-                    ? `Spread ${activeGuided.spreadBps} bps`
-                    : "Submitting TX…",
-                },
-                {
-                  step: "2. Verify #5 & #15 Reverts",
-                  done:
-                    activeGuided.stage === "restoring" ||
-                    activeGuided.stage === "done",
-                  active: activeGuided.stage === "verifying",
-                  note:
-                    activeGuided.guardCode !== undefined
-                      ? `Guard #${activeGuided.guardCode} · Market #${activeGuided.marketCode ?? "15"}`
-                      : "Simulating contracts…",
-                },
-                {
-                  step: "3. Clear → Ed25519 Healthy",
-                  done: activeGuided.stage === "done",
-                  active: activeGuided.stage === "restoring",
-                  tx: activeGuided.clearTx,
-                  note:
-                    activeGuided.stage === "done"
-                      ? "Quorum 2/2 restored"
-                      : "Clearing override…",
-                },
-              ].map((s) => (
-                <div
-                  key={s.step}
-                  className="rounded-lg border border-border-subtle bg-bg-surface px-3 py-2 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2 font-semibold text-text-primary">
-                    <span>{s.step}</span>
-                    {s.done ? (
-                      <CheckCircle2
-                        size={14}
-                        strokeWidth={2}
-                        absoluteStrokeWidth
-                        className="text-success-solid"
-                      />
-                    ) : s.active ? (
-                      <RefreshCw
-                        size={13}
-                        strokeWidth={2}
-                        absoluteStrokeWidth
-                        className="animate-spin text-accent-solid"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[11px] text-text-secondary">
-                    <span>{s.note}</span>
-                    {s.tx ? (
-                      <a
-                        href={explorerTxUrl(s.tx)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 text-accent-text underline"
-                      >
-                        <span>{truncateAddress(s.tx, 5, 4)}</span>
-                        <ExternalLink size={10} strokeWidth={2} />
-                      </a>
-                    ) : null}
-                  </div>
-                </div>
-              ))}
+          <p className="relative mt-2 text-xs leading-relaxed text-text-secondary">
+            Protocol 30 Testnet · Inject +15% on-chain. Guard #5 and Market #15 reverts are simulation-verified against live state.
+            Clear the override to restore the Ed25519 feed, with automatic cleanup on error.
+          </p>
+          <div className="relative mt-4 grid gap-3 lg:grid-cols-2">
+            <div className="rounded-lg border border-border-subtle bg-bg-surface p-4">
+              <div className="flex flex-wrap justify-between gap-2 font-mono text-xs text-text-secondary">
+                <span>{captured != null ? "Proof spread" : "Live spread"}</span>
+                <span className={breach ? "text-danger-text" : "text-text-secondary"}>
+                  {spread == null ? "NO DATA" : breach ? "BREACH" : "WITHIN LIMIT"}
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2 font-mono text-text-primary">
+                <span className={`text-4xl font-semibold tabular ${breach ? "text-danger-text" : ""}`}>
+                  {spread == null ? "—" : <NumberTicker value={spread} />}
+                </span>
+                <span className="text-xs text-text-secondary">bps</span>
+              </div>
+              <div aria-hidden="true" className="relative mt-5 h-3 rounded-sm bg-danger-subtle">
+                <div className="h-full rounded-s-sm bg-success-subtle" style={{ width: limitPosition }} />
+                <div className={`absolute inset-y-0 start-0 rounded-sm motion-safe:transition-[width] motion-safe:duration-700 ${breach ? "bg-danger-solid" : "bg-success-solid"}`}
+                  style={{ width: `${Math.min(100, ((spread ?? 0) / range) * 100)}%` }} />
+                <div className="absolute -inset-y-1 w-0.5 bg-text-primary" style={{ left: limitPosition }} />
+              </div>
+              <div className="relative mt-2 flex justify-between font-mono text-[11px] text-text-secondary">
+                <span>0</span>
+                <span className="absolute text-text-primary" style={{ left: limitPosition }}>{ceiling} ceiling</span>
+                <span className="text-danger-text">1366+ breach</span>
+              </div>
             </div>
-          ) : null}
-        </div>
+            <div role="status" className="rounded-lg bg-bg-rail p-4 font-mono text-xs text-text-inverse">
+              <div className="flex items-center gap-2 text-text-inverse-muted">
+                <Terminal size={14} /> PROOF LOG
+                <span className={`ms-auto size-2 rounded-full ${running ? "bg-success-solid motion-safe:animate-pulse" : "bg-current"}`} />
+                {running ? `LIVE · ${stage}` : stage.toUpperCase()}
+              </div>
+              <ol className="mt-2 divide-y divide-current/10">
+                {steps.map(({ label, phase, tx, complete, detail }, index) => (
+                  <li key={phase} aria-current={stage === phase ? "step" : undefined}
+                    className="flex flex-wrap items-center gap-2 py-2">
+                    <span className="text-text-inverse-muted">0{index + 1}</span>
+                    {complete ? <CheckCircle2 size={14} /> : stage === phase ? (
+                      <RefreshCw size={14} className="motion-safe:animate-spin" />
+                    ) : <Clock size={14} />}
+                    <span>{label}</span>
+                    <span className="ms-auto text-text-inverse-muted">
+                      {tx ? (
+                        <a href={explorerTxUrl(tx)} target="_blank" rel="noreferrer"
+                          className="inline-flex items-center gap-1 underline">
+                          {truncateAddress(tx, 5, 4)} <ExternalLink size={11} />
+                        </a>
+                      ) : complete ? detail : stage === phase ? "Running…" : stage === "error" ? "Unconfirmed" : "Queued"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              {stage === "error" && <p className="mt-2 break-words">{activeGuided?.errorMessage || "Proof interrupted. Check override status."}</p>}
+            </div>
+          </div>
+        </SpotlightCard>
 
         {!walletConnected ? (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent-border bg-accent-subtle px-4 py-3">

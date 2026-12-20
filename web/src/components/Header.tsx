@@ -83,8 +83,7 @@ export function Header({
     NAV_TABS.findIndex((t) => t.id === activeTab)
   );
   const tabWidthPct = 100 / NAV_TABS.length;
-  const clipLeft = activeIdx * tabWidthPct;
-  const clipRight = 100 - (activeIdx + 1) * tabWidthPct;
+
 
   function handleCopyAddress() {
     if (!wallet) return;
@@ -121,7 +120,7 @@ export function Header({
                 <span>
                   Protocol {STELLAR_CONFIG.protocolVersion} · Testnet
                   {ledgerSequence
-                    ? ` #${ledgerSequence.toLocaleString("en-US")}`
+                    ? <span className="hidden sm:inline"> #{ledgerSequence.toLocaleString("en-US")}</span>
                     : ""}
                 </span>
               </div>
@@ -129,19 +128,25 @@ export function Header({
           </button>
         </div>
 
-        {/* Clip-path synchronized 5-tab workspace switcher */}
+        {/* Sliding workspace switcher */}
         <nav
           aria-label="Primary workspace navigation"
-          className="order-3 w-full lg:order-2 lg:w-auto"
+          className="order-3 min-w-0 w-full lg:order-2 lg:w-auto"
         >
           <div className="relative grid grid-cols-5 rounded-xl bg-bg-rail-well p-1 ring-1 ring-white/10">
-            {/* Base layer (inactive labels) */}
+            <div aria-hidden="true" className="pointer-events-none absolute inset-1">
+              <div
+                className="h-full rounded-lg bg-rail-active-bg shadow-sm motion-safe:transition-transform motion-safe:duration-300"
+                style={{ width: `${tabWidthPct}%`, transform: `translateX(${activeIdx * 100}%)` }}
+              />
+            </div>
             {NAV_TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => onChangeTab(tab.id)}
-                className="pressable relative z-10 flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-text-inverse-muted whitespace-nowrap hover:text-text-inverse sm:px-3.5 sm:text-[0.8125rem]"
+                aria-current={activeTab === tab.id ? "page" : undefined}
+                className={`pressable relative z-10 flex min-w-0 items-center justify-center gap-1 rounded-lg py-1.5 text-xs whitespace-nowrap sm:px-3.5 sm:text-[0.8125rem] ${activeTab === tab.id ? "font-semibold text-rail-active-text" : "font-medium text-text-inverse-muted hover:text-text-inverse"}`}
               >
                 {tab.id === "chaos" ? (
                   <ShieldAlert
@@ -155,31 +160,7 @@ export function Header({
               </button>
             ))}
 
-            {/* Duplicated active layer revealed via clip-path */}
-            <div
-              aria-hidden="true"
-              className="clip-tabs-active-layer pointer-events-none absolute inset-1 z-20 grid grid-cols-5 rounded-lg bg-rail-active-bg text-rail-active-text shadow-sm"
-              style={{
-                clipPath: `inset(0 ${clipRight}% 0 ${clipLeft}% round 8px)`,
-              }}
-            >
-              {NAV_TABS.map((tab) => (
-                <div
-                  key={tab.id}
-                  className="flex items-center justify-center gap-1 px-2 py-1.5 text-xs font-semibold whitespace-nowrap sm:px-3.5 sm:text-[0.8125rem]"
-                >
-                  {tab.id === "chaos" ? (
-                    <ShieldAlert
-                      size={13}
-                      strokeWidth={2}
-                      absoluteStrokeWidth
-                      className="hidden text-danger-solid sm:inline"
-                    />
-                  ) : null}
-                  <span>{tab.label}</span>
-                </div>
-              ))}
-            </div>
+
           </div>
         </nav>
 
@@ -230,7 +211,7 @@ export function Header({
                 className="pressable inline-flex items-center gap-2 rounded-xl bg-accent-solid ps-3.5 pe-3 py-2 text-xs font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
               >
                 <Wallet size={14} strokeWidth={2} absoluteStrokeWidth />
-                <span>{walletBusy ? "Connecting…" : "Connect Wallet"}</span>
+                <span>{walletBusy ? "Connecting…" : <>Connect<span className="hidden sm:inline"> Wallet</span></>}</span>
                 <ChevronDown size={14} strokeWidth={2} absoluteStrokeWidth />
               </button>
             )}

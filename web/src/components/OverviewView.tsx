@@ -27,6 +27,9 @@ import {
 } from "@/lib/soroban";
 import type { WorkspaceTab } from "./Header";
 import { MarketOracleChart } from "./MarketOracleChart";
+import {
+  AnimatedBeamFlow, ArchitecturalGrid, BorderBeam, NumberTicker, SpotlightCard,
+} from "./ui/TelemetryPrimitives";
 
 interface OverviewViewProps {
   ledgerSequence: number | null;
@@ -95,6 +98,10 @@ export function OverviewView({
   const [heroAsset, setHeroAsset] = useState<SupportedAsset>("XLM");
 
   const xlmSnap = snapshotsByAsset.XLM ?? null;
+  const [previewSpoof, setPreviewSpoof] = useState(false);
+  const tone = previewSpoof || xlmSnap?.healthy === false ? "breach" : "healthy";
+  const spread = xlmSnap?.spreadBps;
+  const ceiling = GUARD_PARAMS.maxDeviationBps;
   const heroSnap = snapshotsByAsset[heroAsset] ?? null;
   const heroMeta = secondaryMetaByAsset[heroAsset] ?? null;
   const heroHistory = historyByAsset[heroAsset] ?? [];
@@ -120,8 +127,9 @@ export function OverviewView({
     <div className="space-y-8">
       {/* Asymmetric Hero + Live Interactive ±200 bps Oracle Corridor Above the Fold */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
-        <div className="surface-card flex flex-col justify-between rounded-2xl p-6 sm:p-8 lg:col-span-6">
-          <div>
+        <SpotlightCard className="relative isolate flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-6 lg:col-span-5">
+          <ArchitecturalGrid className="pointer-events-none absolute inset-0" />
+          <div className="relative">
             <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-border-subtle bg-bg-sunken px-3 py-1 font-mono text-xs text-text-secondary">
               <span
                 className={`h-2 w-2 rounded-full ${
@@ -194,12 +202,32 @@ export function OverviewView({
           </div>
 
           {/* Real-time Protocol Metrics Strip */}
-          <div className="mt-8 space-y-3">
-            <dl className="grid grid-cols-2 gap-4 rounded-xl border border-border-subtle bg-bg-sunken p-4 sm:grid-cols-4">
+          <div className="relative mt-6 space-y-3">
+            <div className="relative overflow-hidden rounded-xl border border-border-subtle bg-bg-surface p-4">
+              {(previewSpoof || xlmSnap) && <BorderBeam tone={tone} />}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+                <h2>Oracle Guard</h2>
+                <span aria-live="polite" className={tone === "breach" ? "text-danger-text" : xlmSnap ? "text-success-text" : "text-text-muted"}>
+                  {previewSpoof ? `${heroAsset} +15% · Preview` : !xlmSnap ? "Checking…" : xlmSnap.healthy ? "XLM · Healthy" : "XLM · Tripped"}
+                </span>
+              </div>
+              {(previewSpoof || xlmSnap) && <AnimatedBeamFlow tone={tone} className="my-3 w-full" />}
+              <div className="mt-2 flex flex-wrap justify-between gap-1 font-mono text-xs text-text-secondary">
+                <span>Live XLM spread</span>
+                <span>{spread == null ? "—" : <NumberTicker value={spread} />} / {ceiling} bps</span>
+              </div>
+              <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-bg-sunken">
+                {spread != null && <div
+                  className={`h-full rounded-full motion-safe:transition-[width] ${spread > ceiling ? "bg-danger-solid" : "bg-success-solid"}`}
+                  style={{ width: `${Math.min(100, Math.max(0, spread / ceiling * 100))}%` }}
+                />}
+              </div>
+            </div>
+            <dl className="grid grid-cols-2 gap-4 rounded-xl border border-border-subtle bg-bg-sunken p-4 [overflow-wrap:anywhere]">
               <div>
                 <dt className="text-xs text-text-muted">Live XLM Spot</dt>
                 <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
-                  {xlmSpot}
+                  <NumberTicker value={xlmSpot} />
                 </dd>
               </div>
               <div>
@@ -207,7 +235,7 @@ export function OverviewView({
                 <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
                   {loadingChain && markets.length === 0
                     ? "Syncing…"
-                    : `${openCount} open · ${settledCount} final`}
+                    : <><NumberTicker value={openCount} /> open · <NumberTicker value={settledCount} /> final</>}
                 </dd>
               </div>
               <div>
@@ -215,7 +243,7 @@ export function OverviewView({
                 <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
                   {loadingChain && markets.length === 0
                     ? "Syncing…"
-                    : `${formatXlm(totalPooledStroops, 1)} XLM`}
+                    : <><NumberTicker value={formatXlm(totalPooledStroops, 1)} /> XLM</>}
                 </dd>
               </div>
               <div>
@@ -265,10 +293,9 @@ export function OverviewView({
               )}
             </div>
           </div>
-        </div>
+        </SpotlightCard>
 
-        {/* Right 6 Cols: Live Interactive ±200 bps Oracle Corridor Instrument */}
-        <div className="flex flex-col gap-3 lg:col-span-6">
+        <SpotlightCard className="flex min-w-0 flex-col gap-3 rounded-2xl p-2 sm:p-4 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <span className="font-mono text-xs font-semibold uppercase tracking-[0.05em] text-text-muted">
               Live On-Chain Instrument · Try &ldquo;Preview +15% Attack&rdquo;
@@ -302,8 +329,9 @@ export function OverviewView({
             loading={loadingChain}
             compact
             onOpenChaosLab={onOpenChaosLabForAsset}
+            onPreviewChange={setPreviewSpoof}
           />
-        </div>
+        </SpotlightCard>
       </section>
 
       {/* Interactive 60-Second Judge Path */}

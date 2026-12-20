@@ -29,6 +29,7 @@ interface MarketOracleChartProps {
   loading?: boolean;
   compact?: boolean;
   onOpenChaosLab?: (asset: SupportedAsset) => void;
+  onPreviewChange?: (active: boolean) => void;
 }
 
 function price8ToFloat(p: bigint): number {
@@ -58,8 +59,12 @@ export function MarketOracleChart({
   loading,
   compact = false,
   onOpenChaosLab,
+  onPreviewChange,
 }: MarketOracleChartProps) {
   const [previewSpoof, setPreviewSpoof] = useState(false);
+  useEffect(() => {
+    onPreviewChange?.(previewSpoof);
+  }, [previewSpoof, onPreviewChange]);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   // Reset interactive what-if toggle & hover when switching market or asset

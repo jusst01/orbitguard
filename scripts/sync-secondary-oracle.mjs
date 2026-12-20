@@ -1,18 +1,9 @@
 #!/usr/bin/env node
 /**
- * OrbitGuard Independent Ed25519 Secondary Oracle Relayer (Stellar Protocol 30 Testnet)
- *
- * Fetches independent live USD spot prices for XLM, BTC, and ETH from three
- * public exchanges (Kraken, Coinbase, Bitstamp), enforces >= 2 fresh agreeing
- * sources (<= 200 bps cross-exchange spread), computes their median,
- * queries the canonical on-chain signing payload from `secondary-oracle`,
- * signs with Ed25519 (`ORACLE_SIGNER_SECRET_HEX` from `.env.local`), and submits
- * `submit_signed_price` directly via `@stellar/stellar-sdk` (no Stellar CLI required).
- *
- * Leaves any active Chaos Lab temporary override intact during active judge demos
- * (< 12 min), and automatically clears orphaned overrides lingering >= 12 min
- * (or immediately if `--clear-lab` is passed) so abandoned spoofs never block
- * subsequent judges.
+ * Testnet XLM/BTC/ETH relayer: sign the median of at least two fresh
+ * exchange trades within 200 bps, dated at the oldest included trade.
+ * Public lab cleanup is best effort, timed from local first observation.
+ * --clear-lab checks/clears only; no price signer or exchanges needed.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -63,38 +54,90 @@ const BITSTAMP_PAIR_MAP = {
   ETH: "ethusd",
 };
 
-function calcSpreadBps(values) {
-  if (values.length < 2) return 0;
-  let min = values[0];
-  let max = values[0];
-  for (const v of values) {
-    if (v < min) min = v;
-    if (v > max) max = v;
+const nowSec = () => Math.floor(Date.now() / 1000);
+const exchanges = new Set(["kraken", "coinbase", "bitstamp"]);
+
+function fresh(t, now) {
+  return Number.isSafeInteger(t) && t > 0 &&
+    t >= now - MAX_SOURCE_AGE_SECS && t <= now + MAX_SOURCE_FUTURE_SKEW_SECS;
+}
+
+export function aggregate(quotes, now = nowSec()) {
+  const unique = new Map();
+  for (const q of quotes) {
+    if (exchanges.has(q.source) && typeof q.price8 === "bigint" && q.price8 > 0n &&
+        fresh(q.observedAtSec, now)) unique.set(q.source, q);
   }
-  const med = medianBigInt(values);
-  if (med <= 0n) return Number.MAX_SAFE_INTEGER;
-  return Number(((max - min) * 10000n) / med);
+  const sources = [...unique.values()];
+  if (sources.length < MIN_EXCHANGE_SOURCES) throw new Error("Need two distinct fresh exchanges");
+  const values = sources.map(q => q.price8);
+  const price8 = medianBigInt(values);
+  const max = values.reduce((a, b) => a > b ? a : b);
+  const min = values.reduce((a, b) => a < b ? a : b);
+  const scaled = (max - min) * 10000n;
+  if (price8 <= 0n || scaled > BigInt(MAX_SOURCE_SPREAD_BPS) * price8) {
+    throw new Error(`Exchange spread exceeds ${MAX_SOURCE_SPREAD_BPS} bps`);
+  }
+  return { sources, price8, ts: Math.min(...sources.map(q => q.observedAtSec)),
+    sourceSpreadBps: Number(scaled) / Number(price8) };
+}
+
+export function checkBeforeSign(sources, now = nowSec()) {
+  if (!sources.every(q => fresh(q.observedAtSec, now))) throw new Error("Quote expired before signing");
 }
 
 function loadLabSeenState() {
   try {
-    if (fs.existsSync(LAB_STATE_FILE)) {
-      return JSON.parse(fs.readFileSync(LAB_STATE_FILE, "utf8"));
+    const state = JSON.parse(fs.readFileSync(LAB_STATE_FILE, "utf8"));
+    if (!state || typeof state !== "object" || Array.isArray(state)) throw new Error("invalid state");
+    for (const [key, t] of Object.entries(state)) {
+      if (!Number.isSafeInteger(t) || t <= 0 || t > nowSec() || ALLOWED_ASSETS.has(key)) {
+        console.warn("[warn] Invalid or unscoped firstSeen ignored; check lab manually");
+        delete state[key];
+      }
     }
-  } catch {
-    // ignore corrupt temp state
+    return state;
+  } catch (err) {
+    if (err.code !== "ENOENT") console.warn(`[warn] Cannot read lab state: ${err.message}; check manually`);
+    return {};
   }
-  return {};
 }
 
 function saveLabSeenState(state) {
+  const tmp = `${LAB_STATE_FILE}.${crypto.randomUUID()}`;
   try {
-    fs.writeFileSync(LAB_STATE_FILE, JSON.stringify(state, null, 2) + "\n", {
-      mode: 0o600,
-    });
+    fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600, flag: "wx" });
+    fs.renameSync(tmp, LAB_STATE_FILE);
   } catch (err) {
-    console.warn(`[warn] Failed to persist lab state file: ${err.message}`);
+    console.warn(`[warn] Cannot persist lab state: ${err.message}; check manually`);
+    throw err;
   }
+}
+
+export async function reconcileLab({ state, key, read, clear, force, threshold,
+  save = saveLabSeenState, clock = nowSec }) {
+  const active = await read();
+  if (active !== true && active !== false) throw new Error("Unknown lab status");
+  if (active) {
+    const now = clock();
+    if (state[key] === undefined) {
+      state[key] = now;
+      save(state);
+    }
+    const age = now - state[key];
+    if (!force && age < threshold) return `active(${age}s)`;
+    try {
+      await clear();
+    } catch (err) {
+      console.warn(`[warn] Clear response uncertain: ${err.message}; verifying`);
+    }
+    if (await read() !== false) throw new Error("Lab clear not confirmed");
+  }
+  if (state[key] !== undefined) {
+    delete state[key];
+    save(state);
+  }
+  return "is_lab_overridden=false";
 }
 
 function loadEnvLocal() {
@@ -123,10 +166,12 @@ function ed25519PrivateKeyFromSeedHex(seedHex) {
   return crypto.createPrivateKey({ key: der, format: "der", type: "pkcs8" });
 }
 
-function floatToPrice8(val) {
-  const num = Number(val);
-  if (!Number.isFinite(num) || num <= 0) return null;
-  return BigInt(Math.round(num * 1e8));
+// Exchange price fields are decimal strings. Round once to eight places.
+function toPrice8(value) {
+  if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const [whole, fraction = ""] = value.split(".");
+  const digits = fraction.padEnd(9, "0");
+  return BigInt(whole + digits.slice(0, 8)) + (digits[8] >= "5" ? 1n : 0n);
 }
 
 function medianBigInt(values) {
@@ -151,65 +196,47 @@ async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
   }
 }
 
-async function fetchIndependentPrices(assets) {
-  const out = {};
-  for (const sym of assets) out[sym] = [];
+export function parseTrade(source, sym, data, now = nowSec()) {
+  let price, observedAtSec;
+  if (source === "kraken") {
+    const trade = data?.result?.[KRAKEN_PAIR_MAP[sym]]?.at(-1);
+    if (!Array.isArray(trade) || typeof trade[2] !== "number") return null;
+    price = trade[0];
+    observedAtSec = Math.floor(trade[2]); // Unix seconds with fractional precision
+  } else if (source === "coinbase") {
+    const iso = data?.time;
+    if (typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(iso)) return null;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 19) !== iso.slice(0, 19)) return null;
+    observedAtSec = Math.floor(ms / 1000);
+    price = data.price;
+  } else if (source === "bitstamp") {
+    const trade = data?.[0];
+    if (typeof trade?.date !== "string" || !/^\d+$/.test(trade.date)) return null;
+    observedAtSec = Number(trade.date); // Unix seconds, not milliseconds
+    price = trade.price;
+  } else return null;
+  const price8 = toPrice8(price);
+  return price8 > 0n && fresh(observedAtSec, now) ? { source, price8, observedAtSec } : null;
+}
 
-  // 1. Kraken batch ticker
-  try {
-    const pairs = assets.map((a) => KRAKEN_PAIR_MAP[a]).filter(Boolean).join(",");
-    if (pairs) {
-      const data = await fetchJsonWithTimeout(
-        `https://api.kraken.com/0/public/Ticker?pair=${pairs}`
-      );
-      if (data?.result) {
-        for (const sym of assets) {
-          const entry = data.result[KRAKEN_PAIR_MAP[sym]];
-          const p8 = entry?.c?.[0] ? floatToPrice8(entry.c[0]) : null;
-          if (p8) out[sym].push({ source: "kraken", price8: p8 });
-        }
-      }
+async function fetchIndependentPrices(sym) {
+  const urls = {
+    kraken: `https://api.kraken.com/0/public/Trades?pair=${KRAKEN_PAIR_MAP[sym]}&count=1`,
+    coinbase: `https://api.exchange.coinbase.com/products/${sym}-USD/ticker`,
+    bitstamp: `https://www.bitstamp.net/api/v2/transactions/${BITSTAMP_PAIR_MAP[sym]}/?time=hour`,
+  };
+  const quotes = await Promise.all(Object.entries(urls).map(async ([source, url]) => {
+    try {
+      const q = parseTrade(source, sym, await fetchJsonWithTimeout(url));
+      if (!q) throw new Error("invalid or stale trade");
+      return q;
+    } catch (err) {
+      console.warn(`[warn] ${source} ${sym}: ${err.message}`);
+      return null;
     }
-  } catch (err) {
-    console.warn(`[warn] Kraken fetch failed: ${err.message}`);
-  }
-
-  // 2. Coinbase + 3. Bitstamp per asset (parallel)
-  await Promise.all(
-    assets.flatMap((sym) => [
-      fetchJsonWithTimeout(`https://api.coinbase.com/v2/prices/${sym}-USD/spot`)
-        .then((d) => {
-          const p8 = floatToPrice8(d?.data?.amount);
-          if (p8) out[sym].push({ source: "coinbase", price8: p8 });
-        })
-        .catch((err) => console.warn(`[warn] Coinbase ${sym} failed: ${err.message}`)),
-      BITSTAMP_PAIR_MAP[sym]
-        ? fetchJsonWithTimeout(
-            `https://www.bitstamp.net/api/v2/ticker/${BITSTAMP_PAIR_MAP[sym]}/`
-          )
-            .then((d) => {
-              const nowSec = Math.floor(Date.now() / 1000);
-              const quoteTs = Number(d?.timestamp);
-              if (
-                Number.isFinite(quoteTs) &&
-                quoteTs > 0 &&
-                (nowSec - quoteTs > MAX_SOURCE_AGE_SECS ||
-                  quoteTs - nowSec > MAX_SOURCE_FUTURE_SKEW_SECS)
-              ) {
-                console.warn(
-                  `[warn] Bitstamp ${sym} quote rejected as stale/skewed (ts=${quoteTs}, now=${nowSec})`
-                );
-                return;
-              }
-              const p8 = floatToPrice8(d?.last);
-              if (p8) out[sym].push({ source: "bitstamp", price8: p8 });
-            })
-            .catch((err) => console.warn(`[warn] Bitstamp ${sym} failed: ${err.message}`))
-        : Promise.resolve(),
-    ])
-  );
-
-  return out;
+  }));
+  return quotes.filter(Boolean);
 }
 
 async function waitTx(server, hash) {
@@ -317,30 +344,34 @@ async function ensureRelayerFunded(server, keypair) {
   }
 }
 
+export function parseArgs(args) {
+  const posArgs = [];
+  let threshold;
+  for (const arg of args) {
+    if (arg === "--clear-lab") continue;
+    if (!arg.startsWith("-")) posArgs.push(arg);
+    else if (threshold === undefined && /^--orphan-lab-secs=\d+$/.test(arg)) {
+      threshold = Number(arg.split("=")[1]);
+      if (!Number.isSafeInteger(threshold) || threshold <= 0) throw new Error("Invalid orphan threshold");
+    } else throw new Error("Unsupported option or invalid orphan threshold");
+  }
+  const assets = [...new Set((posArgs[1] ?? "XLM,BTC,ETH").split(",").map(s => s.trim().toUpperCase()))];
+  if (posArgs.length > 2 || assets.some(a => !ALLOWED_ASSETS.has(a))) throw new Error("Only XLM/BTC/ETH supported");
+  return { assets, contract: posArgs[0], clearLab: args.includes("--clear-lab"),
+    threshold: threshold ?? DEFAULT_ORPHAN_LAB_CLEAR_SECS };
+}
+
 async function main() {
+  const { assets, contract, clearLab, threshold } = parseArgs(process.argv.slice(2));
   const env = loadEnvLocal();
   const deploy = loadDeploymentJson();
-  const args = process.argv.slice(2);
-  const clearLab = args.includes("--clear-lab");
-  const allowSingleSource = args.includes("--allow-single-source");
-  const allowCustomAsset = args.includes("--allow-custom-asset");
-  const orphanClearArg = args.find((a) => a.startsWith("--orphan-lab-secs="));
-  const orphanLabClearSecs = orphanClearArg
-    ? Number(orphanClearArg.split("=")[1])
-    : DEFAULT_ORPHAN_LAB_CLEAR_SECS;
-  const posArgs = args.filter((a) => !a.startsWith("--"));
-
-  const secretHex = env.ORACLE_SIGNER_SECRET_HEX;
-  if (!secretHex || !/^[0-9a-fA-F]{64}$/.test(secretHex)) {
-    throw new Error("Missing or invalid ORACLE_SIGNER_SECRET_HEX in .env.local");
-  }
   const relayerSecret = env.ORACLE_RELAYER_SECRET || env.DEPLOYER_SECRET;
   if (!relayerSecret) {
     throw new Error("Missing ORACLE_RELAYER_SECRET or DEPLOYER_SECRET in .env.local");
   }
 
   const secondaryId =
-    posArgs[0] ||
+    contract ||
     env.SECONDARY_ORACLE_ID ||
     deploy?.contracts?.secondaryOracle?.id;
   const guardId =
@@ -350,54 +381,36 @@ async function main() {
     throw new Error("Missing secondary-oracle contract ID");
   }
 
-  const assets = (posArgs[1] || "XLM,BTC,ETH")
-    .split(",")
-    .map((s) => s.trim().toUpperCase())
-    .filter(Boolean);
-
-  if (!allowCustomAsset) {
-    const unknown = assets.filter((a) => !ALLOWED_ASSETS.has(a));
-    if (unknown.length > 0) {
-      throw new Error(
-        `Unsupported asset(s): ${unknown.join(", ")}. Allowed: ${[...ALLOWED_ASSETS].join(", ")}`
-      );
-    }
-  }
-
-  const privKey = ed25519PrivateKeyFromSeedHex(secretHex);
   const relayerKp = Keypair.fromSecret(relayerSecret);
   const server = new rpc.Server(RPC_URL);
-  await ensureRelayerFunded(server, relayerKp);
-
-  const quotes = await fetchIndependentPrices(assets);
-  const labSeenState = loadLabSeenState();
-  const results = [];
-  let failedCount = 0;
-
+  const state = loadLabSeenState();
+  const ready = new Map();
   for (const asset of assets) {
     try {
-      const sources = quotes[asset] || [];
-      const minRequired = allowSingleSource ? 1 : MIN_EXCHANGE_SOURCES;
-      if (sources.length < minRequired) {
-        console.error(
-          `[ERR] ${asset}: insufficient independent off-chain exchange sources (${sources.length}/${minRequired} required)`
-        );
-        failedCount++;
-        continue;
-      }
-
-      const sourceSpreadBps = calcSpreadBps(sources.map((s) => s.price8));
-      if (sourceSpreadBps > MAX_SOURCE_SPREAD_BPS) {
-        console.error(
-          `[ERR] ${asset}: cross-exchange source spread ${sourceSpreadBps}bps exceeds ${MAX_SOURCE_SPREAD_BPS}bps sanity cap (${sources.map((s) => `${s.source}=${Number(s.price8) / 1e8}`).join(", ")})`
-        );
-        failedCount++;
-        continue;
-      }
-
-      const price8 = medianBigInt(sources.map((s) => s.price8));
-      const ts = Math.floor(Date.now() / 1000);
-
+      const symbol = nativeToScVal(asset, { type: "symbol" });
+      const action = await reconcileLab({
+        state, key: JSON.stringify([NETWORK_PASSPHRASE, secondaryId, asset]),
+        force: clearLab, threshold,
+        read: () => simulateRead(server, relayerKp.publicKey(), secondaryId, "is_lab_overridden", [symbol]),
+        clear: () => invokeContract(server, relayerKp, secondaryId, "clear_lab_override", [
+          new Address(relayerKp.publicKey()).toScVal(), symbol,
+        ]),
+      });
+      console.log(`[lab] ${asset}: ${action}`);
+      ready.set(asset, action);
+    } catch (err) {
+      process.exitCode = 1;
+      console.error(`[ERR] ${asset}: ${err.message}; check manually and retry --clear-lab`);
+    }
+  }
+  if (clearLab || !ready.size) return;
+  const secretHex = env.ORACLE_SIGNER_SECRET_HEX;
+  if (!secretHex || !/^[0-9a-fA-F]{64}$/.test(secretHex)) throw new Error("Missing or invalid ORACLE_SIGNER_SECRET_HEX");
+  const privKey = ed25519PrivateKeyFromSeedHex(secretHex);
+  await ensureRelayerFunded(server, relayerKp);
+  for (const [asset, labAction] of ready) {
+    try {
+      const { sources, sourceSpreadBps, price8, ts } = aggregate(await fetchIndependentPrices(asset));
       const currentNonceRaw = await simulateRead(
         server,
         relayerKp.publicKey(),
@@ -420,6 +433,7 @@ async function main() {
         ]
       );
       const payloadBuf = Buffer.from(payloadBytes);
+      checkBeforeSign(sources);
       const signatureBuf = crypto.sign(null, payloadBuf, privKey);
 
       const { hash } = await invokeContract(
@@ -435,35 +449,6 @@ async function main() {
           nativeToScVal(signatureBuf, { type: "bytes" }),
         ]
       );
-
-      // Protect active judge demos (< orphanLabClearSecs), but auto-clear orphaned overrides
-      const isOverridden = await simulateRead(
-        server,
-        relayerKp.publicKey(),
-        secondaryId,
-        "is_lab_overridden",
-        [nativeToScVal(asset, { type: "symbol" })]
-      );
-      let labAction = "none";
-      if (isOverridden) {
-        const firstSeen = Number(labSeenState[asset] ?? 0);
-        const ageSecs = firstSeen > 0 ? ts - firstSeen : 0;
-        if (clearLab || (orphanLabClearSecs > 0 && firstSeen > 0 && ageSecs >= orphanLabClearSecs)) {
-          await invokeContract(server, relayerKp, secondaryId, "clear_lab_override", [
-            new Address(relayerKp.publicKey()).toScVal(),
-            nativeToScVal(asset, { type: "symbol" }),
-          ]);
-          delete labSeenState[asset];
-          labAction = clearLab ? "cleared(--clear-lab)" : `auto-cleared(orphan=${ageSecs}s)`;
-        } else if (!firstSeen) {
-          labSeenState[asset] = ts;
-          labAction = "active-demo-kept";
-        } else {
-          labAction = `active-demo-kept(${ageSecs}s)`;
-        }
-      } else if (labSeenState[asset]) {
-        delete labSeenState[asset];
-      }
 
       let guardSummary = null;
       if (guardId) {
@@ -497,24 +482,25 @@ async function main() {
         labAction,
         guard: guardSummary,
       };
-      results.push(row);
+
       console.log(
-        `[OK] ${new Date().toISOString()} ${asset} median=${(Number(price8) / 1e8).toFixed(asset === "XLM" ? 5 : 2)} (${row.sources.join(", ")}; srcSpread=${sourceSpreadBps}bps) nonce=${nextNonce} tx=${hash.slice(0, 12)}… lab=${labAction} guard=${guardSummary ? `${guardSummary.healthy ? "HEALTHY" : `ERR#${guardSummary.errorCode}`} ${guardSummary.spreadBps}bps` : "n/a"}`
+        `[OK] ${new Date().toISOString()} ${asset} median=${(Number(price8) / 1e8).toFixed(asset === "XLM" ? 5 : 2)} (${row.sources.join(", ")}; srcSpread=${sourceSpreadBps}bps) nonce=${nextNonce} tx=${hash.slice(0, 12)}… lab=${labAction} guard=${guardSummary?.error ? "unknown" : guardSummary ? `${guardSummary.healthy ? "HEALTHY" : `ERR#${guardSummary.errorCode}`} ${guardSummary.spreadBps}bps` : "n/a"}`
       );
     } catch (err) {
-      failedCount++;
+      process.exitCode = 1;
       console.error(`[ERR] ${new Date().toISOString()} ${asset} update failed: ${err?.message ?? err}`);
     }
   }
 
-  saveLabSeenState(labSeenState);
-
-  if (results.length === 0 || failedCount > 0) {
-    process.exit(1);
-  }
 }
 
-main().catch((err) => {
-  console.error(`[FATAL] ${new Date().toISOString()}`, err);
-  process.exit(1);
-});
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(`[FATAL] ${new Date().toISOString()}`, err);
+    process.exit(1);
+  });
+}
