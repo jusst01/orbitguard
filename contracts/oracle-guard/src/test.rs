@@ -355,3 +355,38 @@ fn rejects_duplicate_feeds_in_init_and_update() {
     );
     assert_eq!(res, Err(Ok(GuardError::InvalidConfig)));
 }
+
+#[test]
+fn historical_evaluation_uses_target_timestamp_and_marks_outlier() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    env.ledger().with_mut(|li| li.timestamp = now);
+    let admin = Address::generate(&env);
+    let f1 = env.register(MockSecondary8, ());
+    let f2 = env.register(MockSecondary8, ());
+    let f3 = env.register(MockSecondary8, ());
+    let c1 = MockSecondary8Client::new(&env, &f1);
+    let c2 = MockSecondary8Client::new(&env, &f2);
+    let c3 = MockSecondary8Client::new(&env, &f3);
+    let guard_id = env.register(OracleGuardContract, ());
+    let guard = OracleGuardContractClient::new(&env, &guard_id);
+    guard.init(&admin, &vec![&env, f1.clone(), f2, f3], &2u32, &900u64, &200u32, &1000u32);
+    // RedStone-like slow feed gets a long per-feed staleness window.
+    guard.set_feed_staleness(&f1, &86_400u64);
+    assert_eq!(guard.get_feed_staleness(&f1), 86_400);
+
+    let xlm = Symbol::new(&env, "XLM");
+    let expiry = now - 3_600;
+    // Mock price() returns stored value regardless of ts; timestamps drive freshness vs expiry.
+    c1.set(&xlm, &12_000_000, &(expiry - 3_000)); // stale vs global 900, fresh vs per-feed 86400
+    c2.set(&xlm, &12_050_000, &(expiry - 10));
+    c3.set(&xlm, &18_000_000, &(expiry - 10)); // outlier, pruned
+    let snap = guard.inspect_feeds_at(&xlm, &expiry);
+    assert!(snap.healthy);
+    assert_eq!(snap.pruned_count, 1);
+    assert!(snap.readings.get(2).unwrap().is_outlier);
+    let gp = guard.get_guarded_price_at(&xlm, &expiry);
+    assert_eq!(gp.timestamp, expiry);
+    assert_eq!(gp.fresh_count, 2);
+}

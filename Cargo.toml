@@ -5,6 +5,7 @@ members = [
     "contracts/secondary-oracle",
     "contracts/oracle-guard",
     "contracts/prediction-market",
+    "contracts/redstone-sep40-adapter",
 ]
 
 [workspace.dependencies]

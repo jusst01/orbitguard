@@ -53,6 +53,7 @@ pub struct FeedReading {
     pub age_secs: u64,
     pub is_fresh: bool,
     pub is_valid: bool,
+    pub is_outlier: bool,
 }
 
 #[contracttype]
@@ -65,6 +66,7 @@ pub struct GuardSnapshot {
     pub spread_bps: u32,
     pub fresh_count: u32,
     pub total_feeds: u32,
+    pub pruned_count: u32,
     pub healthy: bool,
     pub error_code: u32,
     pub ledger_timestamp: u64,
@@ -86,4 +88,14 @@ pub struct GuardedPrice {
 pub trait OracleGuardInterface {
     fn inspect_feeds(env: Env, asset: Symbol) -> Result<GuardSnapshot, GuardError>;
     fn get_guarded_price(env: Env, asset: Symbol) -> Result<GuardedPrice, GuardError>;
+    fn inspect_feeds_at(
+        env: Env,
+        asset: Symbol,
+        target_timestamp: u64,
+    ) -> Result<GuardSnapshot, GuardError>;
+    fn get_guarded_price_at(
+        env: Env,
+        asset: Symbol,
+        target_timestamp: u64,
+    ) -> Result<GuardedPrice, GuardError>;
 }

@@ -19,6 +19,7 @@ const PERSISTENT_BUMP_AMOUNT: u32 = 518_400;
 pub struct GuardConfig {
     pub admin: Address,
     pub feeds: Vec<Address>,
+    pub feed_staleness_secs: Vec<u64>,
     pub min_quorum: u32,
     pub max_staleness_secs: u64,
     pub max_deviation_bps: u32,
@@ -147,7 +148,17 @@ impl OracleGuardContract {
     }
 
     fn evaluate(env: &Env, config: &GuardConfig, asset: &Symbol) -> GuardSnapshot {
-        let ledger_ts = env.ledger().timestamp();
+        Self::evaluate_at(env, config, asset, env.ledger().timestamp(), false)
+    }
+
+    fn evaluate_at(
+        env: &Env,
+        config: &GuardConfig,
+        asset: &Symbol,
+        reference_ts: u64,
+        historical: bool,
+    ) -> GuardSnapshot {
+        let ledger_ts = reference_ts;
         let sep40_asset = Asset::Other(asset.clone());
         let mut readings: Vec<FeedReading> = Vec::new(env);
         let mut fresh_prices: Vec<i128> = Vec::new(env);
@@ -169,26 +180,42 @@ impl OracleGuardContract {
                         age_secs: ledger_ts,
                         is_fresh: false,
                         is_valid: false,
+                        is_outlier: false,
                     });
                     continue;
                 }
             };
 
-            let last_opt = match client.try_lastprice(&sep40_asset) {
-                Ok(Ok(opt)) => opt,
-                _ => None,
+            let last_opt = if historical {
+                match client.try_price(&sep40_asset, &reference_ts) {
+                    Ok(Ok(opt)) => opt,
+                    _ => None,
+                }
+            } else {
+                match client.try_lastprice(&sep40_asset) {
+                    Ok(Ok(opt)) => opt,
+                    _ => None,
+                }
             };
+            let feed_staleness = config
+                .feed_staleness_secs
+                .get(i)
+                .filter(|v| *v > 0)
+                .unwrap_or(config.max_staleness_secs);
 
             match last_opt {
                 Some(pd) => {
                     // CAP-0088 safe: allow same-second timestamp & small clock skew up to MAX_FUTURE_SKEW_SECS
-                    let not_far_future =
-                        pd.timestamp <= ledger_ts.saturating_add(MAX_FUTURE_SKEW_SECS);
+                    let not_far_future = if historical {
+                        pd.timestamp <= ledger_ts
+                    } else {
+                        pd.timestamp <= ledger_ts.saturating_add(MAX_FUTURE_SKEW_SECS)
+                    };
                     let age_secs = ledger_ts.saturating_sub(pd.timestamp);
                     let normalized_opt = Self::normalize_price(pd.price, decimals);
                     let is_valid = normalized_opt.is_some();
                     let is_fresh =
-                        is_valid && not_far_future && age_secs <= config.max_staleness_secs;
+                        is_valid && not_far_future && age_secs <= feed_staleness;
                     let normalized_price = normalized_opt.unwrap_or(0);
 
                     if is_fresh {
@@ -203,6 +230,7 @@ impl OracleGuardContract {
                         age_secs,
                         is_fresh,
                         is_valid,
+                        is_outlier: false,
                     });
                 }
                 None => {
@@ -215,6 +243,7 @@ impl OracleGuardContract {
                         age_secs: ledger_ts,
                         is_fresh: false,
                         is_valid: false,
+                        is_outlier: false,
                     });
                 }
             }
@@ -232,6 +261,7 @@ impl OracleGuardContract {
                 spread_bps: 0,
                 fresh_count,
                 total_feeds,
+                pruned_count: 0,
                 healthy: false,
                 error_code: GuardError::InsufficientFreshFeeds as u32,
                 ledger_timestamp: ledger_ts,
@@ -260,6 +290,20 @@ impl OracleGuardContract {
                     inliers.push_back(p);
                 }
             }
+            // Mark fresh readings outside deviation band as outliers for telemetry.
+            for idx in 0..readings.len() {
+                let mut r = readings.get(idx).unwrap();
+                if r.is_fresh {
+                    let dist = if r.normalized_price >= raw_median {
+                        r.normalized_price - raw_median
+                    } else {
+                        raw_median - r.normalized_price
+                    };
+                    r.is_outlier =
+                        Self::calc_bps(dist, raw_median) > config.max_deviation_bps;
+                    readings.set(idx, r);
+                }
+            }
             if inliers.len() >= config.min_quorum {
                 let in_min = inliers.get(0).unwrap();
                 let in_max = inliers.get(inliers.len() - 1).unwrap();
@@ -276,6 +320,7 @@ impl OracleGuardContract {
                     spread_bps: full_spread,
                     fresh_count,
                     total_feeds,
+                    pruned_count: fresh_count.saturating_sub(inliers.len()),
                     healthy: false,
                     error_code: GuardError::OracleDeviationExceeded as u32,
                     ledger_timestamp: ledger_ts,
@@ -296,6 +341,7 @@ impl OracleGuardContract {
                 spread_bps,
                 fresh_count: effective_count,
                 total_feeds,
+                pruned_count: fresh_count.saturating_sub(effective_count),
                 healthy: false,
                 error_code: GuardError::OracleDeviationExceeded as u32,
                 ledger_timestamp: ledger_ts,
@@ -304,7 +350,7 @@ impl OracleGuardContract {
         }
 
         // Intra-window jump cap against last accepted guarded price
-        if config.max_jump_bps > 0 {
+        if !historical && config.max_jump_bps > 0 {
             if let Some(last) = env
                 .storage()
                 .persistent()
@@ -327,6 +373,7 @@ impl OracleGuardContract {
                             spread_bps,
                             fresh_count: effective_count,
                             total_feeds,
+                            pruned_count: fresh_count.saturating_sub(effective_count),
                             healthy: false,
                             error_code: GuardError::PriceJumpExceeded as u32,
                             ledger_timestamp: ledger_ts,
@@ -345,6 +392,7 @@ impl OracleGuardContract {
             spread_bps,
             fresh_count: effective_count,
             total_feeds,
+            pruned_count: fresh_count.saturating_sub(effective_count),
             healthy: true,
             error_code: 0,
             ledger_timestamp: ledger_ts,
@@ -378,9 +426,14 @@ impl OracleGuardContract {
         {
             return Err(GuardError::InvalidConfig);
         }
+        let mut feed_staleness_secs: Vec<u64> = Vec::new(&env);
+        for _ in 0..feeds.len() {
+            feed_staleness_secs.push_back(0);
+        }
         let cfg = GuardConfig {
             admin,
             feeds,
+            feed_staleness_secs,
             min_quorum,
             max_staleness_secs,
             max_deviation_bps,
@@ -406,11 +459,59 @@ impl OracleGuardContract {
         {
             return Err(GuardError::InvalidConfig);
         }
+        let mut feed_staleness_secs: Vec<u64> = Vec::new(&env);
+        for _ in 0..feeds.len() {
+            feed_staleness_secs.push_back(0);
+        }
         cfg.feeds = feeds;
+        cfg.feed_staleness_secs = feed_staleness_secs;
         cfg.min_quorum = min_quorum;
         env.storage().instance().set(&DataKey::Config, &cfg);
         Self::bump_instance(&env);
         Ok(())
+    }
+
+    pub fn set_feed_staleness(
+        env: Env,
+        feed: Address,
+        max_staleness_secs: u64,
+    ) -> Result<(), GuardError> {
+        let mut cfg = Self::load_config(&env)?;
+        cfg.admin.require_auth();
+        if max_staleness_secs == 0 {
+            return Err(GuardError::InvalidConfig);
+        }
+        // Tolerate configs stored before V3 where the parallel vec may be short.
+        while cfg.feed_staleness_secs.len() < cfg.feeds.len() {
+            cfg.feed_staleness_secs.push_back(0);
+        }
+        let mut found = false;
+        for i in 0..cfg.feeds.len() {
+            if cfg.feeds.get(i).unwrap() == feed {
+                cfg.feed_staleness_secs.set(i, max_staleness_secs);
+                found = true;
+            }
+        }
+        if !found {
+            return Err(GuardError::InvalidConfig);
+        }
+        env.storage().instance().set(&DataKey::Config, &cfg);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
+    pub fn get_feed_staleness(env: Env, feed: Address) -> Result<u64, GuardError> {
+        let cfg = Self::load_config(&env)?;
+        for i in 0..cfg.feeds.len() {
+            if cfg.feeds.get(i).unwrap() == feed {
+                return Ok(cfg
+                    .feed_staleness_secs
+                    .get(i)
+                    .filter(|v| *v > 0)
+                    .unwrap_or(cfg.max_staleness_secs));
+            }
+        }
+        Err(GuardError::InvalidConfig)
     }
 
     pub fn reset_last_accepted(env: Env, asset: Symbol) -> Result<(), GuardError> {
@@ -429,6 +530,40 @@ impl OracleGuardContract {
         Ok(Self::evaluate(&env, &cfg, &asset))
     }
 
+    pub fn inspect_feeds_at(
+        env: Env,
+        asset: Symbol,
+        target_timestamp: u64,
+    ) -> Result<GuardSnapshot, GuardError> {
+        let cfg = Self::load_config(&env)?;
+        Ok(Self::evaluate_at(&env, &cfg, &asset, target_timestamp, true))
+    }
+
+    pub fn get_guarded_price_at(
+        env: Env,
+        asset: Symbol,
+        target_timestamp: u64,
+    ) -> Result<GuardedPrice, GuardError> {
+        let cfg = Self::load_config(&env)?;
+        let snap = Self::evaluate_at(&env, &cfg, &asset, target_timestamp, true);
+        if !snap.healthy {
+            return match snap.error_code {
+                4 => Err(GuardError::InsufficientFreshFeeds),
+                5 => Err(GuardError::OracleDeviationExceeded),
+                6 => Err(GuardError::PriceJumpExceeded),
+                _ => Err(GuardError::InsufficientFreshFeeds),
+            };
+        }
+        // Historical reads never overwrite LastAccepted and never trip jump guard.
+        Ok(GuardedPrice {
+            asset,
+            price: snap.median_price,
+            spread_bps: snap.spread_bps,
+            fresh_count: snap.fresh_count,
+            timestamp: target_timestamp,
+        })
+    }
+
     /// Enforcing guarded price read called by `prediction-market` on bet/settlement.
     /// Reverts with a typed `GuardError` whenever the circuit breaker trips.
     pub fn get_guarded_price(env: Env, asset: Symbol) -> Result<GuardedPrice, GuardError> {
@@ -445,6 +580,13 @@ impl OracleGuardContract {
         }
 
         let last_key = DataKey::LastAccepted(asset.clone());
+        let existing_last: Option<LastAccepted> =
+            env.storage().persistent().get(&last_key);
+        if existing_last
+            .as_ref()
+            .map(|l| snap.ledger_timestamp >= l.timestamp)
+            .unwrap_or(true)
+        {
         env.storage().persistent().set(
             &last_key,
             &LastAccepted {
@@ -457,6 +599,7 @@ impl OracleGuardContract {
             PERSISTENT_BUMP_THRESHOLD,
             PERSISTENT_BUMP_AMOUNT,
         );
+        }
         Self::bump_instance(&env);
 
         GuardPassed {

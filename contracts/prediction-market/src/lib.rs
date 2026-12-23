@@ -399,7 +399,7 @@ impl PredictionMarketContract {
 
         // Enforce multi-oracle circuit breaker before finalizing any outcome
         let guard = OracleGuardClient::new(&env, &cfg.oracle_guard);
-        let guarded = match guard.try_get_guarded_price(&market.asset) {
+        let guarded = match guard.try_get_guarded_price_at(&market.asset, &market.expiry_time) {
             Ok(Ok(gp)) => gp,
             Err(Ok(ge)) => return Err(Self::map_guard_error(ge)),
             _ => return Err(MarketError::OracleCircuitTripped),
@@ -458,7 +458,9 @@ impl PredictionMarketContract {
 
         // Verify oracle is genuinely unhealthy/unavailable so losers cannot cancel valid settled markets
         let guard = OracleGuardClient::new(&env, &cfg.oracle_guard);
-        if let Ok(Ok(snap)) = guard.try_inspect_feeds(&market.asset) {
+        if let Ok(Ok(snap)) =
+            guard.try_inspect_feeds_at(&market.asset, &market.expiry_time)
+        {
             if snap.healthy {
                 return Err(MarketError::OracleHealthyCannotEmergencyRefund);
             }

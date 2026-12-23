@@ -12,6 +12,8 @@ const PERSISTENT_BUMP_THRESHOLD: u32 = 259_200;
 const PERSISTENT_BUMP_AMOUNT: u32 = 518_400;
 const TEMP_BUMP_THRESHOLD: u32 = 17_280; // ~1 day
 const TEMP_BUMP_AMOUNT: u32 = 17_280; // ~1 day
+pub const MAX_HISTORY_SNAPSHOTS: u32 = 64;
+pub const PQ_CONTEXT: &[u8] = b"bellmark-v3-oracle";
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -23,6 +25,7 @@ pub enum OracleError {
     InvalidNonce = 4,
     LabModeDisabled = 5,
     UnsupportedAsset = 6,
+    PqSignerNotSet = 7,
 }
 
 #[contracttype]
@@ -48,11 +51,23 @@ enum DataKey {
     LabOverride(Symbol),
     Nonce(Symbol),
     HistoricalPrice(Symbol, u64),
+    PqSigner,
+    History(Symbol),
 }
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PriceUpdated {
+    #[topic]
+    pub asset: Symbol,
+    pub price: i128,
+    pub timestamp: u64,
+    pub nonce: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PqPriceUpdated {
     #[topic]
     pub asset: Symbol,
     pub price: i128,
@@ -127,6 +142,72 @@ impl SecondaryOracleContract {
             list.push_back(entry);
             env.storage().instance().set(&DataKey::Assets, &list);
         }
+    }
+
+    fn store_price(env: &Env, asset: &Symbol, price: i128, timestamp: u64, nonce: u64) {
+        let data = PriceData { price, timestamp };
+        let signed_key = DataKey::SignedPrice(asset.clone());
+        let nonce_key = DataKey::Nonce(asset.clone());
+        let hist_key = DataKey::HistoricalPrice(asset.clone(), timestamp);
+        env.storage().persistent().set(&signed_key, &data);
+        Self::bump_persistent(env, &signed_key);
+        env.storage().persistent().set(&nonce_key, &nonce);
+        Self::bump_persistent(env, &nonce_key);
+        env.storage().temporary().set(&hist_key, &data);
+        Self::bump_temporary(env, &hist_key);
+        // Bounded persistent ring buffer (latest 64 snapshots, sorted by timestamp)
+        // for floor-aligned historical price(asset, ts) lookups.
+        let history_key = DataKey::History(asset.clone());
+        let mut history: Vec<PriceData> = env
+            .storage()
+            .persistent()
+            .get(&history_key)
+            .unwrap_or_else(|| Vec::new(env));
+        let mut insert_at = history.len();
+        for i in 0..history.len() {
+            let existing = history.get(i).unwrap();
+            if existing.timestamp == timestamp {
+                history.set(i, data.clone());
+                insert_at = u32::MAX;
+                break;
+            }
+            if existing.timestamp > timestamp {
+                insert_at = i;
+                break;
+            }
+        }
+        if insert_at != u32::MAX {
+            history.insert(insert_at, data);
+        }
+        while history.len() > MAX_HISTORY_SNAPSHOTS {
+            history.remove(0);
+        }
+        env.storage().persistent().set(&history_key, &history);
+        Self::bump_persistent(env, &history_key);
+        Self::register_asset(env, asset);
+        Self::bump_instance(env);
+    }
+
+    fn check_price_and_nonce(
+        env: &Env,
+        asset: &Symbol,
+        price: i128,
+        timestamp: u64,
+        nonce: u64,
+    ) -> Result<(), OracleError> {
+        Self::require_initialized(env)?;
+        if price <= 0 || timestamp == 0 {
+            return Err(OracleError::InvalidPrice);
+        }
+        let last_nonce: u64 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Nonce(asset.clone()))
+            .unwrap_or(0);
+        if nonce <= last_nonce {
+            return Err(OracleError::InvalidNonce);
+        }
+        Ok(())
     }
 }
 
@@ -211,38 +292,11 @@ impl SecondaryOracleContract {
         nonce: u64,
         signature: BytesN<64>,
     ) -> Result<(), OracleError> {
-        Self::require_initialized(&env)?;
-        if price <= 0 || timestamp == 0 {
-            return Err(OracleError::InvalidPrice);
-        }
-        let nonce_key = DataKey::Nonce(asset.clone());
-        let last_nonce: u64 = env.storage().persistent().get(&nonce_key).unwrap_or(0);
-        if nonce <= last_nonce {
-            return Err(OracleError::InvalidNonce);
-        }
-
+        Self::check_price_and_nonce(&env, &asset, price, timestamp, nonce)?;
         let signer: BytesN<32> = env.storage().instance().get(&DataKey::Signer).unwrap();
         let message = Self::get_signing_payload(env.clone(), asset.clone(), price, timestamp, nonce);
-        // Host function panics on invalid Ed25519 signature (strict on-chain cryptographic verification)
         env.crypto().ed25519_verify(&signer, &message, &signature);
-
-        let data = PriceData { price, timestamp };
-        let signed_key = DataKey::SignedPrice(asset.clone());
-        let hist_key = DataKey::HistoricalPrice(asset.clone(), timestamp);
-
-        env.storage().persistent().set(&signed_key, &data);
-        Self::bump_persistent(&env, &signed_key);
-
-        env.storage().persistent().set(&nonce_key, &nonce);
-        Self::bump_persistent(&env, &nonce_key);
-
-        // Store rolling historical snapshots in temporary storage to prevent unbounded persistent bloat
-        env.storage().temporary().set(&hist_key, &data);
-        Self::bump_temporary(&env, &hist_key);
-
-        Self::register_asset(&env, &asset);
-        Self::bump_instance(&env);
-
+        Self::store_price(&env, &asset, price, timestamp, nonce);
         PriceUpdated {
             asset,
             price,
@@ -250,7 +304,49 @@ impl SecondaryOracleContract {
             nonce,
         }
         .publish(&env);
+        Ok(())
+    }
 
+    pub fn set_pq_signer(env: Env, pq_pubkey: BytesN<1312>) -> Result<(), OracleError> {
+        Self::require_initialized(&env)?;
+        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        env.storage().instance().set(&DataKey::PqSigner, &pq_pubkey);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
+    pub fn pq_signer(env: Env) -> Option<BytesN<1312>> {
+        env.storage().instance().get(&DataKey::PqSigner)
+    }
+
+    pub fn submit_pq_signed_price(
+        env: Env,
+        asset: Symbol,
+        price: i128,
+        timestamp: u64,
+        nonce: u64,
+        signature: BytesN<2420>,
+    ) -> Result<(), OracleError> {
+        Self::check_price_and_nonce(&env, &asset, price, timestamp, nonce)?;
+        let pq_pubkey: BytesN<1312> = env
+            .storage()
+            .instance()
+            .get(&DataKey::PqSigner)
+            .ok_or(OracleError::PqSignerNotSet)?;
+        let message = Self::get_signing_payload(env.clone(), asset.clone(), price, timestamp, nonce);
+        let context = Bytes::from_slice(&env, PQ_CONTEXT);
+        // CAP-87 host function traps on malformed/invalid ML-DSA-44 signature.
+        env.crypto()
+            .ml_dsa_44_verify(&pq_pubkey, &message, &signature, &context);
+        Self::store_price(&env, &asset, price, timestamp, nonce);
+        PqPriceUpdated {
+            asset,
+            price,
+            timestamp,
+            nonce,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -314,14 +410,22 @@ impl SecondaryOracleContract {
         let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         admin.require_auth();
         env.storage().instance().set(&DataKey::LabMode, &false);
+        let assets = Self::assets(env.clone());
+        for i in 0..assets.len() {
+            if let Asset::Other(sym) = assets.get(i).unwrap() {
+                env.storage().temporary().remove(&DataKey::LabOverride(sym));
+            }
+        }
         Self::bump_instance(&env);
         Ok(())
     }
 
     pub fn is_lab_overridden(env: Env, asset: Symbol) -> bool {
-        env.storage()
-            .temporary()
-            .has(&DataKey::LabOverride(asset))
+        Self::lab_mode(env.clone())
+            && env
+                .storage()
+                .temporary()
+                .has(&DataKey::LabOverride(asset))
     }
 
     pub fn lab_mode(env: Env) -> bool {
@@ -366,12 +470,14 @@ impl SecondaryOracleContract {
             Asset::Other(s) => s,
             Asset::Stellar(_) => return None,
         };
-        if let Some(override_data) = env
-            .storage()
-            .temporary()
-            .get::<DataKey, PriceData>(&DataKey::LabOverride(sym.clone()))
-        {
-            return Some(override_data);
+        if Self::lab_mode(env.clone()) {
+            if let Some(override_data) = env
+                .storage()
+                .temporary()
+                .get::<DataKey, PriceData>(&DataKey::LabOverride(sym.clone()))
+            {
+                return Some(override_data);
+            }
         }
         env.storage().persistent().get(&DataKey::SignedPrice(sym))
     }
@@ -381,6 +487,23 @@ impl SecondaryOracleContract {
             Asset::Other(s) => s,
             Asset::Stellar(_) => return None,
         };
+        let history: Vec<PriceData> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::History(sym.clone()))
+            .unwrap_or_else(|| Vec::new(&env));
+        let mut best: Option<PriceData> = None;
+        for i in 0..history.len() {
+            let snap = history.get(i).unwrap();
+            if snap.timestamp <= timestamp {
+                best = Some(snap);
+            } else {
+                break;
+            }
+        }
+        if best.is_some() {
+            return best;
+        }
         env.storage()
             .temporary()
             .get(&DataKey::HistoricalPrice(sym, timestamp))
