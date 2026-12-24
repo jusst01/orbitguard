@@ -8,12 +8,21 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const PASSPHRASE = "Test SDF Network ; September 2015";
-const DEPLOYER = "GAGDCPK6EX6J2FECUWTTFP2NXTMA4IGBWJU5ORDLYUQJKE5HI6XNGRWO";
-const GUARD_ID = "CAM6FRVY2P4ZEJ4EPG25R273B7IUZFBXQUVXQF23EHBQA34HUU2JTVOD";
-const MARKET_ID = "CANOY7EL77YZIYEJGNA2EZC4S2OZC2CMCXVV7UWWRUXCJY2GNDRE4QZX";
+// Contract IDs come from deployments/testnet.json so redeploys never leave
+// this smoke test pointing at a stale deployment.
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const deployment = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, "../../deployments/testnet.json"), "utf8")
+);
+const DEPLOYER = deployment.publicAccounts.deployer;
+const GUARD_ID = deployment.contracts.oracleGuard.id;
+const MARKET_ID = deployment.contracts.predictionMarket.id;
 
 const server = new rpc.Server(RPC_URL);
 const src = new Account(DEPLOYER, "0");
@@ -81,5 +90,5 @@ if (rpc.Api.isSimulationError(betSim)) {
     throw new Error(`Unexpected place_bet simulation error: ${betSim.error}`);
   }
 } else {
-  console.log(`[PASS] place_bet Side enum XDR accepted & simulated cleanly on V2 Market #2!`);
+  console.log(`[PASS] place_bet Side enum XDR accepted & simulated cleanly on Market #2!`);
 }
