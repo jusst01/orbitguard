@@ -40,6 +40,7 @@ pub enum GuardError {
     InsufficientFreshFeeds = 4,
     OracleDeviationExceeded = 5,
     PriceJumpExceeded = 6,
+    InvalidTargetTimestamp = 7,
 }
 
 #[contracttype]

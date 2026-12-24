@@ -29,3 +29,16 @@ Toolchain: rustc/cargo 1.100.1, wasm32v1-none, stellar-cli 30.1.0. `stellar cont
 ## Breaking changes for Slice C integration
 - `FeedReading` gains `is_outlier`; `GuardSnapshot` gains `pruned_count`; `GuardConfig` gains `feed_staleness_secs`.
 - Guard client interface gains `inspect_feeds_at` / `get_guarded_price_at`.
+
+## Pre-audit addendum (blackboard 1d2b82d)
+- FIX-1 [MEDIUM]: `secondary-oracle` enforces strictly monotonic timestamps per asset (`NonMonotonicTimestamp` #8); regression test `rejects_non_monotonic_timestamp`.
+- FIX-2 [MEDIUM]: `oracle-guard` rejects `target_timestamp == 0` or in the future (`InvalidTargetTimestamp` #7) in both historical reads; regression test included.
+- FIX-3 [LOW]: `update_feeds` preserves per-feed `feed_staleness_secs` for retained feeds; regression test included.
+
+## OPS-4 — periodic V3 relayer
+Run the secondary-oracle relayer on a schedule so the independent feed stays inside the guard's 900s staleness window, e.g. every 5 minutes:
+`*/5 * * * * cd /path/to/orbitguard && node scripts/sync-secondary-oracle.mjs >> /var/log/bellmark-relayer.log 2>&1`
+Set `ORACLE_PQ_SEED_HEX` to submit via ML-DSA-44 (`submit_pq_signed_price`), otherwise Ed25519 via `ORACLE_SIGNER_SECRET_HEX`. Secrets live in the operator environment / gitignored `.env.local`, never in git. Monitor for `[ERR]` lines and guard `healthy=false` summaries; a missed window degrades the guard to the remaining feeds rather than silently trusting stale data.
+
+## DOC-5 — historical retention honesty
+Historical settlement is only as deep as each feed's retention: secondary-oracle keeps the latest 64 snapshots per asset (ring buffer, floor lookup); Reflector testnet historical retention is empirically ~20–22 hours; the RedStone adapter can only see the last 10 MultiFeed records. Markets expiring beyond those windows may fail historical quorum and fall back to emergency refund after the grace period — this is a known limitation, not a guarantee of indefinite historical prices.

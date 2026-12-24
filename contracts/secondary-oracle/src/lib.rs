@@ -26,6 +26,7 @@ pub enum OracleError {
     LabModeDisabled = 5,
     UnsupportedAsset = 6,
     PqSignerNotSet = 7,
+    NonMonotonicTimestamp = 8,
 }
 
 #[contracttype]
@@ -206,6 +207,17 @@ impl SecondaryOracleContract {
             .unwrap_or(0);
         if nonce <= last_nonce {
             return Err(OracleError::InvalidNonce);
+        }
+        // FIX-1: strictly monotonic timestamps per asset, so a signed price can
+        // never rewrite or backdate the latest snapshot / historical ring buffer.
+        if let Some(last) = env
+            .storage()
+            .persistent()
+            .get::<DataKey, PriceData>(&DataKey::SignedPrice(asset.clone()))
+        {
+            if timestamp <= last.timestamp {
+                return Err(OracleError::NonMonotonicTimestamp);
+            }
         }
         Ok(())
     }

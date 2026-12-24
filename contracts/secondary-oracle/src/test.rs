@@ -303,3 +303,24 @@ fn disable_lab_mode_deletes_all_overrides_and_lastprice_gates_lab_mode() {
     );
     assert_eq!(client.lastprice(&Asset::Other(btc)), None);
 }
+
+#[test]
+fn rejects_non_monotonic_timestamp() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _admin, key) = setup_oracle(&env, true);
+    let xlm = Symbol::new(&env, "XLM");
+    let payload = client.get_signing_payload(&xlm, &12_000_000, &2_000, &1);
+    let sig = sign_payload(&env, &key, &payload);
+    client.submit_signed_price(&xlm, &12_000_000, &2_000, &1, &sig);
+    // Same timestamp and backdated timestamp both rejected, even with fresh nonce.
+    for (ts, nonce) in [(2_000u64, 2u64), (1_999, 3)] {
+        let p = client.get_signing_payload(&xlm, &13_000_000, &ts, &nonce);
+        let s = sign_payload(&env, &key, &p);
+        assert_eq!(
+            client.try_submit_signed_price(&xlm, &13_000_000, &ts, &nonce, &s),
+            Err(Ok(OracleError::NonMonotonicTimestamp))
+        );
+    }
+    assert_eq!(client.nonce(&xlm), 1);
+}

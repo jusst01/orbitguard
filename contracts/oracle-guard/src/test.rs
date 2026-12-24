@@ -390,3 +390,29 @@ fn historical_evaluation_uses_target_timestamp_and_marks_outlier() {
     assert_eq!(gp.timestamp, expiry);
     assert_eq!(gp.fresh_count, 2);
 }
+
+#[test]
+fn rejects_zero_and_future_historical_target_and_preserves_feed_staleness() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (guard, refl, sec) = setup_two_feeds(&env, now);
+    let xlm = Symbol::new(&env, "XLM");
+    assert_eq!(
+        guard.try_inspect_feeds_at(&xlm, &0),
+        Err(Ok(GuardError::InvalidTargetTimestamp))
+    );
+    assert_eq!(
+        guard.try_get_guarded_price_at(&xlm, &(now + 1)),
+        Err(Ok(GuardError::InvalidTargetTimestamp))
+    );
+    // FIX-3: staleness survives update_feeds for retained feeds.
+    let cfg = guard.get_config();
+    let feed0 = cfg.feeds.get(0).unwrap();
+    let feed1 = cfg.feeds.get(1).unwrap();
+    guard.set_feed_staleness(&feed0, &86_400u64);
+    guard.update_feeds(&vec![&env, feed1.clone(), feed0.clone()], &2u32);
+    assert_eq!(guard.get_feed_staleness(&feed0), 86_400);
+    assert_eq!(guard.get_feed_staleness(&feed1), 900);
+    let _ = (refl, sec);
+}

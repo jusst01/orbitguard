@@ -161,9 +161,10 @@ async function main() {
   ].join("\n"), { mode: 0o600 });
 
   const prices = await medians();
+  let xlmTs = 0;
   const proof = {};
   for (const s of ["XLM", "BTC", "ETH"]) {
-    const ts = Math.floor(Date.now() / 1000);
+    const ts = Math.floor(Date.now() / 1000); if (s === "XLM") xlmTs = ts;
     const payload = await read(server, deployer.publicKey(), S, "get_signing_payload", [sym(s), i128(prices[s]), u64(ts), u64(1)]);
     const sig = crypto.sign(null, Buffer.from(payload), ed.priv);
     const r = await invoke(server, deployer, S, "submit_signed_price", [sym(s), i128(prices[s]), u64(ts), u64(1), bytes(sig)]);
@@ -174,7 +175,7 @@ async function main() {
   // ML-DSA-44 proof: set PQ signer, submit XLM nonce 2.
   proof.setPqSigner = (await invoke(server, deployer, S, "set_pq_signer", [bytes(pq.publicKey)])).hash;
   {
-    const ts = Math.floor(Date.now() / 1000);
+    const ts = Math.max(Math.floor(Date.now() / 1000), xlmTs + 1); // FIX-1 monotonic
     const payload = await read(server, deployer.publicKey(), S, "get_signing_payload", [sym("XLM"), i128(prices.XLM), u64(ts), u64(2)]);
     const sig = ml_dsa44.sign(new Uint8Array(payload), pq.secretKey, { context: new TextEncoder().encode("bellmark-v3-oracle") });
     const r = await invoke(server, deployer, S, "submit_pq_signed_price", [sym("XLM"), i128(prices.XLM), u64(ts), u64(2), bytes(sig)]);

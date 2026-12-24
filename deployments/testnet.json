@@ -6,7 +6,7 @@
   "friendbotUrl": "https://friendbot.stellar.org",
   "explorerBase": "https://stellar.expert/explorer/testnet",
   "protocolVersion": 30,
-  "deployedAt": "2026-12-23T16:22:20Z",
+  "deployedAt": "2026-12-24T01:17:05Z",
   "version": "v3",
   "externalContracts": {
     "reflectorExternalOracle": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
@@ -15,12 +15,12 @@
   },
   "contracts": {
     "redstoneSep40Adapter": {
-      "id": "CANUIBYTURLRF6GPNB3W4IK2OJJTJCCKYKW6NCPYYP4PLLMGSPXOUT6U",
+      "id": "CA7RCL5KQQEVPUW7ST34YU536EDXWTDHXDT5L2EK2H5LH7KLYTZI542O",
       "wasmHash": "a080896ba6d6f80f4879e8974ef592aed9ed08dae91417b5d8269b83b0a53b71",
       "wasmBytes": 4632,
-      "uploadTx": "8adbd017b1c9e573497d5291959f1c73b9f8c098d16e5b0dd7f35c6cf0d2885f",
-      "deployTx": "92a302524465987b4a2d3f7b856dee41a752abd8e4928afa8b086cdfbd2a2f95",
-      "initTx": "5a5779ad68249a6b34c3eabe0457a7444c754e0b9b3512e233db1f4a28cbd4bd",
+      "uploadTx": "0c7d209b053efb29d9edef460d7e18b0bee92a5063ae922fd3683e2a6142b4c1",
+      "deployTx": "88de4906295a3b7087b854562ee466989ccb645272c1212243af2f6b6b907609",
+      "initTx": "33e62ce6c413fb682608864b59911b534a8539d98447fb7d3f91ea6dd0f44605",
       "decimals": 8,
       "assets": [
         "XLM",
@@ -29,14 +29,14 @@
       ]
     },
     "secondaryOracle": {
-      "id": "CATBPEWBPQLZSCTRMX46D4EZBTP7NAFIANK4KSISOX4AENTYIJUV6E4R",
-      "wasmHash": "f0bd5a28d71955c16109a2ee24b0400ac8ceb6f2f8676c8f5a95821fa0ecfc91",
-      "wasmBytes": 12186,
-      "uploadTx": "26e6c58e64bd4da4f58c39e9eae7dfdbd8bd59e8140eac9c2e11471a19752948",
-      "deployTx": "32d4eac11640c772b3c14fc7d7d0343d452cd28008c3c9fd2384bd6e2c117c5e",
-      "initTx": "53a43e1b0f5ea3fc7e881f3f7607f5692fb0acd2d9d3d0da7637abfd5057e4d3",
-      "signerPubkeyHex": "356f940c2e89c772f65b3b70fe10ca2f6742db67b1781f4e43827a27683e7b2d",
-      "pqSignerPubkeySha256": "4964ca0e71eac836ee735bed32da42fd5b2e66a5cf96d8e46d8e11327361a92d",
+      "id": "CDNNRS6E55LYMVGK4DB3XMNVT4335ZPNPDHHMSBGXSWGNBGTEXK6AMGP",
+      "wasmHash": "d38727c8f197a50f255152ddeae97353d3b71c1d24cfcfbcac0d51aecda26c6d",
+      "wasmBytes": 12210,
+      "uploadTx": "4dbe8324fa812107b8e75a12f1c4a3301d43c8abbba6c0f5a1f707341f2a124a",
+      "deployTx": "3e91e391fbd46e3ed2693197b8894c560818c0279430c7192e878e71352b27ba",
+      "initTx": "75c370beb6e898a3889020ed86eea9842198f2afbb3f2e3be809cdcdf6d2a74e",
+      "signerPubkeyHex": "2f0b3a211b4469558e729df48c1edaed933b3fd9e5e15fb3a15f294ec9a00f34",
+      "pqSignerPubkeySha256": "95687e61cc26635353b78f1b0c6e22d57f8c9ee933abb6cdcd9b764f4fae2ebf",
       "decimals": 8,
       "resolution": 60,
       "labMode": true,
@@ -47,76 +47,76 @@
       ]
     },
     "oracleGuard": {
-      "id": "CBA3V45JHTUZH2MNHRRSCNFWUYSAANOZ6Y6HDTQA2ZRLXEUOR7YBGZF3",
-      "wasmHash": "b6a5fc655b6c50bd52deeb32016da25f5dcdf20dbd74a66c04d31df589c9537d",
-      "wasmBytes": 17568,
-      "uploadTx": "35811654ca7ecff4303da9e9f793b25f8ee545577b25a7f20d7d9d808d9221d7",
-      "deployTx": "b95d110b6d3e32303ce2df55843430f4106f262ad0ec59e0cd688eb78b663955",
-      "initTx": "7585b7845e619843e8a9ecafb07b6122ec2150f99e8f9a893d2a44f714cf6093",
+      "id": "CC7B37ZGJZXO4FKOPQ7CB2FL3XH6QG2PWZQGYNEGRMPPMJSY3BL774Q6",
+      "wasmHash": "c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846",
+      "wasmBytes": 17868,
+      "uploadTx": "85f32dc76f8753ce50c393a4c685131d8acb9bed288b1019466ebdceea50f5a5",
+      "deployTx": "9f9cf59ddff9cbddfd40dff02394a0f05a5369ad8429b2d7b8118bf3e26a4d4f",
+      "initTx": "571a46d1d4ac0bbbbccd800b6b468d066b02c749e3e3bcb7d149ccb754cce01d",
       "feeds": [
         "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
-        "CANUIBYTURLRF6GPNB3W4IK2OJJTJCCKYKW6NCPYYP4PLLMGSPXOUT6U",
-        "CATBPEWBPQLZSCTRMX46D4EZBTP7NAFIANK4KSISOX4AENTYIJUV6E4R"
+        "CA7RCL5KQQEVPUW7ST34YU536EDXWTDHXDT5L2EK2H5LH7KLYTZI542O",
+        "CDNNRS6E55LYMVGK4DB3XMNVT4335ZPNPDHHMSBGXSWGNBGTEXK6AMGP"
       ],
       "minQuorum": 2,
       "maxStalenessSecs": 900,
       "feedStalenessSecs": {
-        "CANUIBYTURLRF6GPNB3W4IK2OJJTJCCKYKW6NCPYYP4PLLMGSPXOUT6U": 86400
+        "CA7RCL5KQQEVPUW7ST34YU536EDXWTDHXDT5L2EK2H5LH7KLYTZI542O": 86400
       },
-      "setFeedStalenessTx": "2074c49b3af437c041c75c864a653751c6f2224f379a83c7b98062629f4a5024",
+      "setFeedStalenessTx": "7758a9d709d1efffa70e637d457a2c9f04cc7890f997b2f28a622852dcdbe89e",
       "maxDeviationBps": 200,
       "maxJumpBps": 1000
     },
     "predictionMarket": {
-      "id": "CAVR25QPUIVPDQAMOWZHXHSGVD5EVAMO4MBCOQFYNRJWXOYZNVGUR4IQ",
-      "wasmHash": "680746489c616a8fde3af6533bfcd44b08ca62dd8dbaccf6ec54424feaa321a8",
+      "id": "CBCDXDJYSVXOETHE2GFG63EZDKMWAL2XNGQEEK2DOTA6HTOKYO36WEKX",
+      "wasmHash": "0a7d30405572d24a062b4b61cd31abb623ec38c5bb8cbc1b3858741ae4406fd6",
       "wasmBytes": 18839,
-      "uploadTx": "54f4cb7db77b5d51148fdccffa0c75f47796ebb6f1d9e4a34324012ef73cd8c1",
-      "deployTx": "adb12d707f4600c991c69ea3bab2abba2c40abb7bbe6a839f0c9dc1ba89e9413",
-      "initTx": "f036344449ef76ba854e6bb52d5823c56f70b891604a029da94bac8570d8e37b",
+      "uploadTx": "0c7d61c1980faf39ee0c9a96ab9163de058d6e2277be32b5a6ff8ff5c5715b63",
+      "deployTx": "e3b8fb2c36a74d52d2c2ed338b54e144f441e6109fd66da368b8d5f32de8dd52",
+      "initTx": "2ed8f99a9e0b230a6241d0c807dfcc215dba094558b5d031b452d93a9ae5e3e1",
       "defaultGracePeriodSecs": 1800,
       "minBetStroops": 1000000
     }
   },
   "publicAccounts": {
-    "deployer": "GDKQ75RGEDNPEEJWQUBF74BSB47UNKQMOREO4EO6UO26SJDTYKDDSEVY",
-    "bettor2": "GDAZCO2R5MPQNNT44ZWYVSXNPDH27LUIECJU644JZVNHTKP4WTVHTL2J"
+    "deployer": "GDGQMMXCFIEI4TJ4QFWLWQEWF5LMDQA6YSLADYFLM6MUBZVJTMEREXL3",
+    "bettor2": "GDAWOSJCR4VVY5QMY5XFFER5YJDGVKTGHQ755AJF2GQFWO4CLTTICJOW"
   },
   "instanceTtls": {
     "redstoneSep40Adapter": {
-      "liveUntilLedgerSeq": 6922220,
+      "liveUntilLedgerSeq": 6928636,
       "approxDaysRemaining": 30
     },
     "secondaryOracle": {
-      "liveUntilLedgerSeq": 6922221,
+      "liveUntilLedgerSeq": 6928637,
       "approxDaysRemaining": 30
     },
     "oracleGuard": {
-      "liveUntilLedgerSeq": 6922222,
+      "liveUntilLedgerSeq": 6928638,
       "approxDaysRemaining": 30
     },
     "predictionMarket": {
-      "liveUntilLedgerSeq": 6922224,
+      "liveUntilLedgerSeq": 6928640,
       "approxDaysRemaining": 30
     }
   },
   "verifiedProofTransactions": {
-    "independentFeedXLM": "359f433360f44f600c5c2ea2ab240ca0ae57b374da181d5b7307a0889145e95f",
-    "independentFeedBTC": "10cd40937c59fa31b17fdc95652c926feccf6d50db8563e74fa763037d598c24",
-    "independentFeedETH": "a7ed6d5eff05efba603fec9cbcb9c3f1a04179db69857099dece49fead1642a4",
-    "setPqSigner": "d9349bd2fb2b4e0c441b50c7e38b8563b8d563a6a325adf040fc78d625a2a81c",
-    "mlDsa44Submit": "1f2fcd2ee927af7c7728b2f1ce3fe94ddb85251f5038b77332ced9c7e18e7251",
-    "market1Create": "89b8986a229e5fb6b3fe894f3166a5e56d67e82400c5ae1d034ba27fa590b055",
-    "market1BetYes": "0e8db84601bec70c49d12e942cbb8912b011453b0d335ad752eb06d248b42330",
-    "market1BetNo": "ce70257b51309d9f8c316f0215485efe2ffa66d7e72f33301a5691a4072140ba",
-    "labOverrideInject": "d3d95b38f437504a752264889834c111466e5bb0d7672dd17b2402c10cc66b25",
-    "outlierSpotSnapshot": "healthy=true pruned=1 spread_bps=13 error_code=0",
-    "historicalSnapshot": "healthy=true pruned=0 spread_bps=16 error_code=0",
-    "labOverrideCleared": "90861bba01b88d2981b09065df3c72648e3f1502fae0023b666ef48b7f8ab9dc",
-    "historicalSettle": "e7c192d5e0b6140a5213321cef7b91c29e2ff3ddfb910b9224702e2ca7c506ad",
-    "market1Claim": "5c6e972d1038bfd1945f6699b26e2f1b9c031baaba50ff85a288ba995f598a93",
-    "market2CreateXlm14d": "611add0cf8099df7bd22d13f3595250c02474fffc307c484c1dabb6b4463d27f",
-    "market3CreateEth14d": "e3cb73015c284a5146aa09867dcca26ee94018f2f3345ddbc437a76ecda89960",
-    "market4CreateBtc14d": "eec6a8866fd46f2fb1257b6733d0b93e41edb46e6566b436bdcd9323ff32c44f"
+    "independentFeedXLM": "d0c63ddcb6daa8334216340e677a6355aeb5d6ee0c3875e1167f8cd31fed2b4d",
+    "independentFeedBTC": "d41a8143925bd198f02c5178f1eab7fd844102c2c06e696ef69aafbb7aa1bde6",
+    "independentFeedETH": "653ad77773602e69ce57bf809addfa3df1d81776d9e7ff7c3f8089adeb231dcc",
+    "setPqSigner": "16dcf966ad3f47c66ee0e81da1b6181dd7ea117824bec5fae14e4e9662ef5903",
+    "mlDsa44Submit": "02d3e26c52a15f92a5a43d0eec9e7ddd3c10563d91579b46b9661867d3aeee4a",
+    "market1Create": "801be4cd97cb5702e4810ec7edead553668635430cad0fc21a54a93661b30582",
+    "market1BetYes": "e67eb7b116fef536906a327a7c565cc2f8a5f05b89ca89452e072ef3fdcd745a",
+    "market1BetNo": "afaf50c0433c08ff4f2dab220bdbb4167624e46b620b4a767b4c4920aaacc49e",
+    "labOverrideInject": "19855036b02b6d480fc61dbf62913fe2ab2a3ed5565bd276372cec03e7033f57",
+    "outlierSpotSnapshot": "healthy=true pruned=1 spread_bps=22 error_code=0",
+    "historicalSnapshot": "healthy=true pruned=0 spread_bps=31 error_code=0",
+    "labOverrideCleared": "d9c2e06048a07de7627d107aabb9252a6d39220a6b712fad9c85c74020008216",
+    "historicalSettle": "bd48a2c51fe607e23939e097fcf22c24e4aa5f54d223871d76c09c9d90a08982",
+    "market1Claim": "85c3e9b7706bb03a86498f6be3cdec5eb31e8a4173a65a820a5b4ffad9bf28f4",
+    "market2CreateXlm14d": "c704bd3a6ba6ec73c4867e65b8563639e1427ca6af5f6e4214b2ce7845f1193f",
+    "market3CreateEth14d": "fad379539ffcff8cb650852673323f9013c2565de3d7112cf0767678011435d3",
+    "market4CreateBtc14d": "630c8f39228932533b0559fe203f1e15119d4d7e393474b8658399488acfd25d"
   }
 }

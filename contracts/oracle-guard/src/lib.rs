@@ -459,9 +459,17 @@ impl OracleGuardContract {
         {
             return Err(GuardError::InvalidConfig);
         }
+        // FIX-3: preserve per-feed staleness for feeds that remain configured.
         let mut feed_staleness_secs: Vec<u64> = Vec::new(&env);
-        for _ in 0..feeds.len() {
-            feed_staleness_secs.push_back(0);
+        for i in 0..feeds.len() {
+            let feed = feeds.get(i).unwrap();
+            let mut preserved = 0u64;
+            for j in 0..cfg.feeds.len() {
+                if cfg.feeds.get(j).unwrap() == feed {
+                    preserved = cfg.feed_staleness_secs.get(j).unwrap_or(0);
+                }
+            }
+            feed_staleness_secs.push_back(preserved);
         }
         cfg.feeds = feeds;
         cfg.feed_staleness_secs = feed_staleness_secs;
@@ -535,6 +543,10 @@ impl OracleGuardContract {
         asset: Symbol,
         target_timestamp: u64,
     ) -> Result<GuardSnapshot, GuardError> {
+        // FIX-2: historical target must be a real past instant.
+        if target_timestamp == 0 || target_timestamp > env.ledger().timestamp() {
+            return Err(GuardError::InvalidTargetTimestamp);
+        }
         let cfg = Self::load_config(&env)?;
         Ok(Self::evaluate_at(&env, &cfg, &asset, target_timestamp, true))
     }
@@ -544,6 +556,9 @@ impl OracleGuardContract {
         asset: Symbol,
         target_timestamp: u64,
     ) -> Result<GuardedPrice, GuardError> {
+        if target_timestamp == 0 || target_timestamp > env.ledger().timestamp() {
+            return Err(GuardError::InvalidTargetTimestamp);
+        }
         let cfg = Self::load_config(&env)?;
         let snap = Self::evaluate_at(&env, &cfg, &asset, target_timestamp, true);
         if !snap.healthy {
