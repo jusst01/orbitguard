@@ -504,11 +504,11 @@ export function BellmarkApp() {
           label: `Sync ${targetAsset} Secondary Feed`,
           status: "confirmed",
           txHash: res.hash,
-          detail: `Matched Reflector spot ${formatPrice8(reflector.normalizedPrice, targetAsset)} (spread 0 bps, quorum 2/2).`,
+          detail: `Matched Reflector spot ${formatPrice8(reflector.normalizedPrice, targetAsset)} (spread 0 bps, quorum restored).`,
         });
         pushToast({
           tone: "success",
-          title: `${targetAsset} quorum restored (2/2)`,
+          title: `${targetAsset} quorum restored`,
           detail: `Secondary Oracle synced to ${formatPrice8(reflector.normalizedPrice, targetAsset)}.`,
           txHash: res.hash,
         });

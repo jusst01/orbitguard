@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "1.0.0",
+  "suite": "Bellmark V3 Deterministic Property Invariant Fuzz (Node BigInt Mirror)",
+  "honestScopeNote": "Pure Node 22 BigInt mirror of Bellmark V3 contract math (deterministic PRNG seed 0xBE113030). Native Rust proptest against Soroban host functions is tracked separately in Blackboard task BM-2612-003.",
+  "generatedAt": "2026-12-25T13:20:34.228Z",
+  "seed": "0xBE113030",
+  "reproduceCommand": "node scripts/fuzz-invariants-10k.mjs",
+  "totals": {
+    "cases": 12000,
+    "passed": 12000,
+    "failed": 0,
+    "allPassed": true
+  },
+  "suites": [
+    {
+      "name": "Decimal Normalization, calc_bps & sorted_median Safety",
+      "target": 3000,
+      "passed": 3000,
+      "failed": 0,
+      "contract": "oracle-guard"
+    },
+    {
+      "name": "Multi-Feed Outlier Pruning vs Error #5 Halts",
+      "target": 3000,
+      "passed": 3000,
+      "failed": 0,
+      "prunedHealthy": 600,
+      "haltedDeviation": 721,
+      "contract": "oracle-guard"
+    },
+    {
+      "name": "Historical evaluate_at (FIX-2, Per-Feed Staleness, Immutability)",
+      "target": 2000,
+      "passed": 2000,
+      "failed": 0,
+      "rejectedFix2": 400,
+      "contract": "oracle-guard"
+    },
+    {
+      "name": "Pari-Mutuel Escrow Conservation, Dust & Refund Invariants",
+      "target": 2000,
+      "passed": 2000,
+      "failed": 0,
+      "maxDustStroops": "6",
+      "contract": "prediction-market"
+    },
+    {
+      "name": "Secondary Oracle FIX-1, Nonce, Ring Buffer & Lab Isolation",
+      "target": 2000,
+      "passed": 2000,
+      "failed": 0,
+      "rejectedNonMonotonic": 17372,
+      "rejectedNonce": 17363,
+      "contract": "secondary-oracle"
+    }
+  ]
+}

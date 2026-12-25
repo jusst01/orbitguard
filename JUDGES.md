@@ -45,6 +45,8 @@ Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` hea
 |---|---|
 | **Pre-audit fixes `FIX-1/2/3` verified** | `FIX-1` monotonic timestamps (`#8` in `secondary-oracle`), `FIX-2` reject zero/future `target_timestamp` (`#7` in `oracle-guard` — live RPC confirmed), `FIX-3` preserve `feed_staleness_secs` on `update_feeds` |
 | **30-day multi-venue replay (2,163 hourly ticks)** | `node scripts/replay-historical-30d.mjs` → [`evidence/replay-report.json`](./evidence/replay-report.json) (`0` natural false halts; `2,157/2,157` spoofed ticks pruned in 3-feed mode; `2,157/2,157` halted `#5` in 2-feed mode) |
+| **Deterministic 12,000-case invariant fuzzing (Node BigInt mirror)** | `node scripts/fuzz-invariants-10k.mjs` → [`evidence/fuzz-math-10k.json`](./evidence/fuzz-math-10k.json) (`12,000/12,000 PASS`, seed `0xBE113030`: `600` outliers pruned healthy, `721` divergence halts `#5`, `400` FIX-2 rejections `#7`, max dust `6` stroops, `17,372` non-monotonic `#8` + `17,363` nonce `#4` rejections) |
+| **Internal security audit (Gemini Neon XHigh, 5 `.rs` files @ `49f5306`)** | [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) — **`CRITICAL: 0 \| HIGH: 0 \| MEDIUM: 0 \| LOW: 3 \| INFO: 4`** (`GO` for Testnet; Mainnet gated) |
 | **Relayer unit tests** | `node --test scripts/sync-secondary-oracle.test.mjs` (`6/6 PASS`) |
 | **Rust tests** | `cargo test --workspace` (31+ tests on Slice A; +3 regression tests in `3e9e6aa`) |
 
@@ -54,6 +56,6 @@ Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` hea
 
 - **Historical retention window (`DOC-5`):** Reflector Testnet keeps ~20–22h of 5-minute buckets, RedStone MultiFeed keeps 10 records/feed, and `secondary-oracle` keeps a 64-snapshot ring buffer. Markets left unsettled beyond those windows fall back safely to `trigger_emergency_refund()` (100% principal refund).
 - **In-flight pre-Mainnet items (tracked openly — not yet claimed done):**
-  - `proptest` 10,000+ stateful/property fuzzing suite (`BM-2612-003`)
+  - Native Rust `proptest` 10,000+ stateful/property fuzzing suite against Soroban host (`BM-2612-003` — complements Node BigInt mirror `evidence/fuzz-math-10k.json`)
   - Stellar Registry reproducible build publish (`BM-2612-003`, Testnet first)
-  - Independent Blind Red-Team Audit on the 5 core Rust files (`BM-2612-002`)
+  - External Independent Blind Red-Team Audit on the 5 core Rust files (`BM-2612-002` — complements internal Neon XHigh review `docs/SECURITY-AUDIT.md`)

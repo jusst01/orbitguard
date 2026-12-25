@@ -1,8 +1,8 @@
 # Bellmark V3 Whitepaper — Post-Quantum Multi-Oracle Architecture & Trade-Offs
 
 **Version:** 3.0 (rebranded from OrbitGuard · Stellar Hacks: Full Orbit — Protocol 30 "Bell" Testnet)  
-**Repository:** https://github.com/jusst01/orbitguard  
-**Canonical Deployment Manifest:** [`deployments/testnet.json`](../deployments/testnet.json)
+**Repository:** https://github.com/jusst01/orbitguard · **Live App:** https://bellmark-jusst.vercel.app  
+**Canonical Deployment Manifest:** [`deployments/testnet.json`](../deployments/testnet.json) · **Internal Audit:** [`docs/SECURITY-AUDIT.md`](./SECURITY-AUDIT.md)
 
 ---
 
@@ -64,4 +64,4 @@ Executed via `node scripts/replay-historical-30d.mjs` across 30 days of public h
 
 - **Historical retention window:** Reflector Testnet retains ~20–22 hours of 5-minute buckets, RedStone MultiFeed stores 10 historical records per feed, and `secondary-oracle` retains 64 snapshots in a persistent ring buffer. Markets left unsettled beyond those retention windows gracefully fall back to permissionless `trigger_emergency_refund()` (100% principal safe, assuming keeper/caller settlement within the retention window).
 - **Testnet Chaos Lab:** `lab_mode: true` allows judges to inject temporary spoofs on Testnet. `lastprice()` gates strictly on `lab_mode == true` and `disable_lab_mode()` atomically deletes all active overrides for sealed Mainnet builds.
-- **Judge Wallet & Mainnet gate:** Ephemeral Friendbot `sessionStorage` wallets are strictly Testnet-only. Mainnet deployment requires multisig admin, KMS-isolated keys, `proptest` fuzzing completion (`BM-2612-003`), Blind Red-Team Audit sign-off (`BM-2612-002`), and explicit team approval.
+- **Judge Wallet & Mainnet gate:** Ephemeral Friendbot `sessionStorage` wallets are strictly Testnet-only. Internal Gemini Neon XHigh review ([`docs/SECURITY-AUDIT.md`](./SECURITY-AUDIT.md)) found `0 CRITICAL / 0 HIGH / 0 MEDIUM / 3 LOW / 4 INFO`, and the 12,000-case deterministic BigInt mirror ([`evidence/fuzz-math-10k.json`](../evidence/fuzz-math-10k.json)) passed `12,000/12,000`. Mainnet deployment remains gated on multisig admin, KMS-isolated keys, native Rust `proptest` (`BM-2612-003`), external Blind Red-Team Audit (`BM-2612-002`), and explicit team approval.

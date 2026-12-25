@@ -43,7 +43,7 @@ import { BorderBeam, NumberTicker, SpotlightCard } from "./ui/TelemetryPrimitive
 
 type FilterState = "all" | "open" | "locked" | "settled";
 
-const MIN_BET_STROOPS = 1_000_000n; // 0.1 XLM (matches V2 contract MIN_BET_STROOPS)
+const MIN_BET_STROOPS = 1_000_000n; // 0.1 XLM (matches V3 contract MIN_BET_STROOPS)
 
 interface MarketsViewProps {
   markets: MarketRecord[];
@@ -671,7 +671,7 @@ export function MarketsView({
                           <span>
                             {busyAction === "sync"
                               ? "Syncing on-chain…"
-                              : `Sync ${selectedAsset} Feed Now (Restore 2/2)`}
+                              : `Sync ${selectedAsset} Feed Now (Restore Quorum)`}
                           </span>
                         </button>
                       ) : null}
@@ -934,9 +934,11 @@ export function MarketsView({
                       </span>
                     </button>
                     <p className="text-[11px] leading-[1.4] text-text-muted">
-                      Testnet V2 settles against the live guarded spot median at
-                      settlement call time (Phase 2 adds historical expiry
-                      pricing).
+                      Bellmark V3 settles against historical{" "}
+                      <code className="font-mono">
+                        get_guarded_price_at(asset, expiry_time)
+                      </code>{" "}
+                      consensus at the market&apos;s exact expiry timestamp.
                     </p>
 
                     {selectedPhase === "emergency" ? (
@@ -959,9 +961,10 @@ export function MarketsView({
                           </span>
                         </button>
                         <p className="text-[11px] leading-[1.4] text-text-muted">
-                          V2 anti-griefing rule: after {graceMins}m grace,
-                          emergency refund executes only while Oracle Guard is
-                          tripped (healthy feeds revert with Error #17).
+                          V3 anti-griefing rule: after {graceMins}m grace,
+                          emergency refund executes only if historical expiry
+                          feeds fail quorum or exceed safety bounds (healthy
+                          expiry feeds revert with Error #17).
                         </p>
                       </div>
                     ) : null}

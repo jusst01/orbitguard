@@ -292,7 +292,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               className="text-accent-solid"
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
-              3. Contract Math &amp; V2 Security Hardening
+              3. Contract Math &amp; V3 Security Hardening
             </h2>
           </div>
 
@@ -308,7 +308,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
 
           <div className="overflow-x-auto rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-xs leading-[1.7] text-text-primary">
             <div className="text-text-muted">
-              // 4 On-Chain Circuit-Breaker Invariants (oracle-guard V2)
+              // 4 On-Chain Circuit-Breaker Invariants (oracle-guard V3)
             </div>
             <div>1. Positivity:  price_i &gt; 0 &amp;&amp; timestamp_i &gt; 0</div>
             <div>
@@ -420,7 +420,26 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                 </tr>
                 <tr>
                   <td className="py-3 pr-4 font-mono font-semibold text-accent-text whitespace-nowrap">
-                    Market #17 (V2)
+                    Guard #7 / Oracle #7–#8 (V3)
+                  </td>
+                  <td className="py-3 pr-4">
+                    Invalid historical <code className="font-mono">target_ts</code>{" "}
+                    (<code className="font-mono">0</code> or{" "}
+                    <code className="font-mono">&gt; ledger_ts</code>) or
+                    non-monotonic oracle timestamp
+                  </td>
+                  <td className="py-3">
+                    <strong className="text-text-primary">
+                      Time-travel &amp; history-skew protection.
+                    </strong>{" "}
+                    FIX-2 blocks future/zero historical expiry lookups, while
+                    FIX-1 enforces strictly monotonic timestamps in the
+                    64-snapshot ring buffer.
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 font-mono font-semibold text-accent-text whitespace-nowrap">
+                    Market #17 (V3)
                   </td>
                   <td className="py-3 pr-4">
                     <code className="font-mono">trigger_emergency_refund</code>{" "}
@@ -461,16 +480,19 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
             <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
               <h3 className="text-sm font-semibold text-text-primary">
-                24/7 Independent Ed25519 Relayer (Live Now)
+                Hybrid PQ + Ed25519 Relayer (Live Now)
               </h3>
               <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                Our automated relayer pulls live USD prices independently from{" "}
+                Our independent relayer pulls live USD prices from{" "}
                 <strong className="text-text-primary">
                   Kraken, Coinbase, and Bitstamp
                 </strong>
-                , computes their median, signs canonical XDR payloads with
-                Ed25519, and posts every 8 minutes — keeping real cross-exchange
-                spreads (~2–30 bps) live without ever mirroring Reflector.
+                , computes their median, and supports native Protocol 30{" "}
+                <strong className="text-text-primary">
+                  CAP-87 ML-DSA-44
+                </strong>{" "}
+                post-quantum signatures alongside Ed25519 — sharing one
+                monotonic nonce &amp; strictly monotonic timestamp ring buffer.
               </p>
             </div>
 
@@ -489,15 +511,14 @@ export function DocsView({ onNavigate }: DocsViewProps) {
 
             <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
               <h3 className="text-sm font-semibold text-text-primary">
-                Outlier-Tolerant 3-of-5 Quorum (Already in V2 Math)
+                Live 3-Feed Outlier Pruning (Expandable to 16 Feeds)
               </h3>
               <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                <code className="font-mono">oracle-guard</code> V2 already
-                supports up to 16 SEP-40 feeds with fault-tolerant{" "}
-                <code className="font-mono">try_lastprice()</code> and
-                inlier-cluster outlier pruning when ≥3 feeds are fresh — ready
-                to add Reflector DEX, Pyth, and additional bonded Ed25519
-                signers on Mainnet without redeploying!
+                <code className="font-mono">oracle-guard</code> V3 runs live
+                with Reflector SEP-40, RedStone MultiFeed adapter, and our
+                ML-DSA-44/Ed25519 oracle — pruning single-feed outliers when ≥3
+                feeds are fresh and supporting up to 16 SEP-40 feeds without
+                redeploying!
               </p>
             </div>
 
@@ -606,12 +627,12 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               },
               {
                 phase: "Phase 2 · Q1 2027",
-                title: "Historical Expiry Pricing & 3-of-5 Quorum",
+                title: "USDC / EURC SAC Collateral & 5-Feed Quorum",
                 status: "NEXT",
                 points: [
-                  "Historical SEP-40 price(asset, expiry_time) consensus at settlement",
                   "USDC & EURC SAC stablecoin markets + autonomous 15m/1h/24h epoch factory",
-                  "Reflector Stellar DEX + Pyth/Band adapters activating V2 outlier pruning",
+                  "Reflector Stellar DEX + Pyth/Band adapters expanding live 3-feed pruning to 5-of-5",
+                  "Extended archive-backed historical retention beyond 20h/64-snapshot windows",
                 ],
               },
               {

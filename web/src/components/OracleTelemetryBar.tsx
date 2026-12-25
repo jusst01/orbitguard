@@ -196,7 +196,7 @@ export function OracleTelemetryBar({
                 {syncingFeed
                   ? "Syncing on-chain…"
                   : walletConnected
-                    ? `Sync ${asset} Feed (Restore 2/2)`
+                    ? `Sync ${asset} Feed (Restore Quorum)`
                     : "Sync Feed via Judge Wallet"}
               </span>
             </button>

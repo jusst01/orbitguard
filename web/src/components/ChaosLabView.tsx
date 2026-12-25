@@ -406,7 +406,7 @@ export function ChaosLabView({
                   <span>
                     {secondaryMeta?.isLabOverridden
                       ? "Clear override → restore live Ed25519 feed"
-                      : "Restore / sync healthy 2/2 quorum"}
+                      : "Restore / sync healthy 3-feed quorum"}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs leading-[1.45] text-success-text">

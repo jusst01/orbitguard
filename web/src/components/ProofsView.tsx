@@ -18,6 +18,7 @@ import {
 } from "@/lib/contracts";
 import { truncateAddress } from "@/lib/format";
 import replayReport from "@/data/replay-report.json";
+import fuzzReport from "@/data/fuzz-math-10k.json";
 
 export interface SessionTxEntry {
   id: string;
@@ -387,6 +388,68 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* 12,000-Case Deterministic Invariant Fuzzing */}
+      <section className="surface-card rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-semibold leading-[1.2] tracking-[-0.015em] text-text-primary">
+              12,000-case property invariant fuzzing
+            </h2>
+            <p className="mt-1 max-w-[68ch] text-sm leading-[1.5] text-text-secondary">
+              Deterministic BigInt mirror of Bellmark V3 contract math (
+              <code className="font-mono text-xs text-text-primary">
+                {fuzzReport.reproduceCommand}
+              </code>
+              , seed <code className="font-mono text-xs">{fuzzReport.seed}</code>).
+              Native Rust <code className="font-mono text-xs">proptest</code>{" "}
+              against Soroban host functions is tracked separately in{" "}
+              <code className="font-mono text-xs">BM-2612-003</code>.
+            </p>
+          </div>
+          <span className="rounded-md bg-success-subtle px-2.5 py-1 font-mono text-xs font-semibold text-success-text tabular">
+            {fuzzReport.totals.passed.toLocaleString("en-US")}/
+            {fuzzReport.totals.cases.toLocaleString("en-US")} PASS
+          </span>
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[620px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-separator font-semibold uppercase tracking-[0.05em] text-text-muted">
+                <th className="py-2.5 pr-4">Contract</th>
+                <th className="py-2.5 pr-4">Invariant Suite</th>
+                <th className="py-2.5 text-right">Result</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-separator font-mono text-text-primary">
+              {fuzzReport.suites.map((suite) => (
+                <tr key={suite.name}>
+                  <td className="py-3 pr-4 text-accent-text whitespace-nowrap">
+                    {suite.contract}
+                  </td>
+                  <td className="py-3 pr-4 font-sans text-[0.8125rem] text-text-secondary">
+                    {suite.name}
+                  </td>
+                  <td className="py-3 text-right text-success-text tabular whitespace-nowrap">
+                    {suite.passed.toLocaleString("en-US")}/
+                    {suite.target.toLocaleString("en-US")} PASS
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-xs leading-[1.5] text-text-muted">
+          Internal Neon XHigh code audit (5 core Rust files @{" "}
+          <code className="font-mono">49f5306</code>):{" "}
+          <strong className="text-text-secondary">
+            0 CRITICAL · 0 HIGH · 0 MEDIUM · 3 LOW · 4 INFO
+          </strong>{" "}
+          (see <code className="font-mono">docs/SECURITY-AUDIT.md</code>). External
+          blind audit queued in <code className="font-mono">BM-2612-002</code>.
+        </p>
       </section>
     </div>
   );

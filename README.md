@@ -4,9 +4,10 @@
 
 Built for **Stellar Hacks: Full Orbit (DoraHacks #2507)**.
 
-- **Live App (Stellar Protocol 30 Testnet — V3):** https://orbitguard-jusst.vercel.app *(Bellmark alias pending Vercel config)*
+- **Live App (Stellar Protocol 30 Testnet — V3):** https://bellmark-jusst.vercel.app *(also https://orbitguard-jusst.vercel.app)*
 - **GitHub Repository:** https://github.com/jusst01/orbitguard
 - **Judge Verification Map:** [`JUDGES.md`](./JUDGES.md) · **Agent/CI Guide:** [`AGENTS.md`](./AGENTS.md)
+- **Internal Security Audit:** [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) *(0 CRITICAL / 0 HIGH / 0 MEDIUM / 3 LOW / 4 INFO)*
 - **Whitepaper & Rust SDK:** [`docs/WHITEPAPER.md`](./docs/WHITEPAPER.md) (also inside the app's **Docs** tab)
 - **Judge wallet:** Connect Wallet → **1-Click Testnet Judge Wallet** requests test XLM from Friendbot (no Freighter install required).
 
@@ -21,6 +22,7 @@ pnpm --dir web install && pnpm --dir web check:rpc && pnpm --dir web dev
 ```
 
 Other one-line checks:
+- `node scripts/fuzz-invariants-10k.mjs` — run the 12,000-case deterministic BigInt property invariant fuzz suite (`evidence/fuzz-math-10k.json`, `12,000/12,000 PASS`)
 - `node scripts/replay-historical-30d.mjs` — reproduce the 30-day multi-venue oracle replay (`evidence/replay-report.json`)
 - `node --test scripts/sync-secondary-oracle.test.mjs` — run relayer quorum & timestamp verification tests (`6/6`)
 - `cargo test --workspace` — run all Soroban Rust contract tests (`34` unit & security regression tests on Slice A + FIX-1/2/3; requires Rust + `wasm32v1-none`)
@@ -105,4 +107,4 @@ Reproduce live with `node scripts/replay-historical-30d.mjs` (outputs [`evidence
 
 - **Historical retention window & keeper liveness:** `secondary-oracle` stores the latest 64 snapshots per asset, Reflector Testnet retains ~20–22 hours of 5-minute buckets, and RedStone MultiFeed stores 10 historical records per feed. Markets left unsettled beyond those windows gracefully fall back to permissionless `trigger_emergency_refund()` (100% principal safe, assuming keeper/caller settlement within the retention window).
 - **Testnet Chaos Lab:** `lab_mode: true` is enabled on Testnet so judges can test outlier pruning and circuit-breaker halts safely. In V3, `lastprice()` strictly gates on `lab_mode == true` and `disable_lab_mode()` atomically deletes all active overrides.
-- **Testnet-only keys & pending checks:** Browser `sessionStorage` Judge Wallet is strictly Testnet-only. Mainnet deployment is gated until `proptest` fuzzing (`BM-2612-003`) and Blind Red-Team Audit (`BM-2612-002`) pass with 0 CRITICAL/HIGH/MEDIUM findings.
+- **Testnet-only keys & pending external gates:** Browser `sessionStorage` Judge Wallet is strictly Testnet-only. An internal Gemini Neon XHigh code review (`docs/SECURITY-AUDIT.md`) found `0 CRITICAL / 0 HIGH / 0 MEDIUM / 3 LOW / 4 INFO`, and a 12,000-case Node BigInt invariant fuzz suite (`evidence/fuzz-math-10k.json`) passed `12,000/12,000`. Mainnet deployment remains gated until native Rust `proptest` + Testnet Stellar Registry (`BM-2612-003`) and the external Blind Red-Team Audit (`BM-2612-002`) complete.
