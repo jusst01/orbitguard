@@ -12,3 +12,4 @@ sep40 = { path = "../../crates/sep40" }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+proptest = "1"
