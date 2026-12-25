@@ -7,12 +7,15 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  ExternalLink,
+  History,
   Lock,
   Plus,
   RefreshCw,
   RotateCcw,
   Scale,
   ShieldAlert,
+  ShieldCheck,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
@@ -20,6 +23,7 @@ import {
   GUARD_PARAMS,
   SUPPORTED_ASSETS,
   type SupportedAsset,
+  explorerTxUrl,
 } from "@/lib/contracts";
 import {
   calcEstimatedPayout,
@@ -37,6 +41,7 @@ import {
   type SecondaryOracleMeta,
   type UserPosition,
   getReflectorReading,
+  inspectFeedsAt,
 } from "@/lib/soroban";
 import { MarketOracleChart } from "./MarketOracleChart";
 import { BorderBeam, NumberTicker, SpotlightCard } from "./ui/TelemetryPrimitives";
@@ -241,6 +246,42 @@ export function MarketsView({
   const [filter, setFilter] = useState<FilterState>("all");
   const [side, setSide] = useState<"Yes" | "No">("Yes");
   const [stakeInput, setStakeInput] = useState("10");
+  const [expiryProof, setExpiryProof] = useState<
+    | { marketId: number; status: "loading" }
+    | { marketId: number; status: "healthy"; snap: GuardSnapshot }
+    | { marketId: number; status: "rotated"; code: number; snap: GuardSnapshot }
+    | { marketId: number; status: "error"; message: string }
+    | null
+  >(null);
+
+  async function handleVerifyExpirySnapshot(
+    market: MarketRecord,
+    asset: SupportedAsset
+  ) {
+    setExpiryProof({ marketId: market.id, status: "loading" });
+    try {
+      const snap = await inspectFeedsAt(asset, market.expiryTime);
+      if (snap.healthy) {
+        setExpiryProof({ marketId: market.id, status: "healthy", snap });
+      } else {
+        setExpiryProof({
+          marketId: market.id,
+          status: "rotated",
+          code: snap.errorCode,
+          snap,
+        });
+      }
+    } catch (err) {
+      setExpiryProof({
+        marketId: market.id,
+        status: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Failed to query historical expiry snapshot",
+      });
+    }
+  }
 
   // Smart sort: Open with liquidity -> Open -> Ready/Emergency -> Locked -> Settled/Refunded
   const sortedMarkets = useMemo(() => {
@@ -977,20 +1018,58 @@ export function MarketsView({
             {selectedPhase === "settled-yes" ||
             selectedPhase === "settled-no" ||
             selectedPhase === "refunded" ? (
-              <div className="mt-4 rounded-xl border border-border-subtle bg-bg-sunken p-4">
-                <div className="flex items-center justify-between text-xs">
+              <div className="mt-4 space-y-3 rounded-xl border border-border-subtle bg-bg-sunken p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-text-primary">
                     Finalized outcome
                   </span>
-                  <span className="font-mono text-text-secondary tabular">
+                  <span className="font-mono text-[11px] text-text-secondary tabular">
                     {selectedPhase === "refunded"
                       ? selectedMarket.settlementPrice > 0n
-                        ? `1-Sided Auto-Refund (${formatPrice8(selectedMarket.settlementPrice, selectedMarket.asset)})`
+                        ? `1-Sided Auto-Refund`
                         : "100% Principal Refund"
-                      : `Guarded price ${formatPrice8(selectedMarket.settlementPrice, selectedMarket.asset)}`}
+                      : "Settled at historical expiry_time"}
                   </span>
                 </div>
-                <div className="mt-1.5 font-mono text-xs text-text-muted tabular">
+
+                <div className="grid grid-cols-3 gap-2 font-mono text-xs">
+                  <div className="rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-2">
+                    <div className="font-sans text-[10px] font-medium text-text-muted">
+                      Expiry Price
+                    </div>
+                    <div className="mt-0.5 font-semibold text-text-primary tabular">
+                      {selectedMarket.settlementPrice > 0n
+                        ? formatPrice8(
+                            selectedMarket.settlementPrice,
+                            selectedMarket.asset
+                          )
+                        : "Refunded"}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-2">
+                    <div className="font-sans text-[10px] font-medium text-text-muted">
+                      Strike
+                    </div>
+                    <div className="mt-0.5 font-semibold text-text-primary tabular">
+                      {formatPrice8(
+                        selectedMarket.strikePrice,
+                        selectedMarket.asset
+                      )}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-2">
+                    <div className="font-sans text-[10px] font-medium text-text-muted">
+                      Live Spot
+                    </div>
+                    <div className="mt-0.5 font-semibold text-text-primary tabular">
+                      {spotPrice > 0n
+                        ? formatPrice8(spotPrice, selectedMarket.asset)
+                        : "—"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="font-mono text-[11px] text-text-muted tabular">
                   Settled: {formatUtcTimestamp(selectedMarket.settledAt)} ·
                   Total Pool:{" "}
                   {formatXlm(
@@ -999,6 +1078,103 @@ export function MarketsView({
                   )}{" "}
                   XLM
                 </div>
+
+                {selectedAsset ? (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={
+                        expiryProof?.marketId === selectedMarket.id &&
+                        expiryProof.status === "loading"
+                      }
+                      onClick={() =>
+                        void handleVerifyExpirySnapshot(
+                          selectedMarket,
+                          selectedAsset
+                        )
+                      }
+                      className="pressable inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-bg-surface px-3 py-1.5 text-xs font-semibold text-text-primary hover:border-border-strong hover:bg-bg-page disabled:opacity-50"
+                    >
+                      {expiryProof?.marketId === selectedMarket.id &&
+                      expiryProof.status === "loading" ? (
+                        <RefreshCw size={12} className="motion-safe:animate-spin" />
+                      ) : (
+                        <History size={12} strokeWidth={2} absoluteStrokeWidth />
+                      )}
+                      <span>Re-verify expiry_time via RPC</span>
+                    </button>
+
+                    {expiryProof?.marketId === selectedMarket.id &&
+                    expiryProof.status === "healthy" ? (
+                      <div className="flex items-start gap-1.5 rounded-lg border border-success-border bg-success-subtle px-2.5 py-2 font-mono text-[11px] text-success-text">
+                        <ShieldCheck
+                          size={13}
+                          strokeWidth={2}
+                          absoluteStrokeWidth
+                          className="mt-0.5 shrink-0"
+                        />
+                        <span>
+                          LIVE RPC CONFIRMED · {expiryProof.snap.freshCount}/
+                          {expiryProof.snap.totalFeeds} fresh ·{" "}
+                          {expiryProof.snap.spreadBps} bps ·{" "}
+                          {formatPrice8(
+                            expiryProof.snap.medianPrice,
+                            selectedAsset
+                          )}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {expiryProof?.marketId === selectedMarket.id &&
+                    expiryProof.status === "rotated" ? (
+                      <div className="rounded-lg border border-warning-border bg-warning-subtle px-2.5 py-2 text-[11px] leading-[1.45] text-warning-text">
+                        Outside Testnet ~22h oracle history window (DOC-5,{" "}
+                        <code className="font-mono">
+                          GuardError #{expiryProof.code}
+                        </code>
+                        ) — settlement price was immutably locked on-chain at{" "}
+                        <span className="font-mono">
+                          {formatUtcTimestamp(selectedMarket.settledAt)}
+                        </span>
+                        .
+                      </div>
+                    ) : null}
+
+                    {expiryProof?.marketId === selectedMarket.id &&
+                    expiryProof.status === "error" ? (
+                      <div className="rounded-lg border border-danger-border bg-danger-subtle px-2.5 py-2 font-mono text-[11px] text-danger-text">
+                        {expiryProof.message}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {selectedMarket.id === 1 ? (
+                  <div className="flex flex-wrap items-center gap-3 border-t border-separator pt-2.5 font-mono text-[11px]">
+                    <a
+                      href={explorerTxUrl(
+                        "bd48a2c51fe607e23939e097fcf22c24e4aa5f54d223871d76c09c9d90a08982"
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
+                    >
+                      <span>Settle TX (bd48a2…8982)</span>
+                      <ExternalLink size={11} />
+                    </a>
+                    <a
+                      href={explorerTxUrl(
+                        "85c3e9b7706bb03a86498f6be3cdec5eb31e8a4173a65a820a5b4ffad9bf28f4"
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
+                    >
+                      <span>Claim TX (85c3e9…28f4)</span>
+                      <ExternalLink size={11} />
+                    </a>
+                  </div>
+                ) : null}
               </div>
             ) : null}
 

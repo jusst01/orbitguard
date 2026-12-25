@@ -17,8 +17,14 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-react";
-import { CONTRACTS, GUARD_PARAMS } from "@/lib/contracts";
-import { truncateAddress } from "@/lib/format";
+import {
+  CONTRACTS,
+  GUARD_PARAMS,
+  SUPPORTED_ASSETS,
+  type SupportedAsset,
+} from "@/lib/contracts";
+import { formatPrice8, truncateAddress } from "@/lib/format";
+import { simulateGuardedPrice } from "@/lib/soroban";
 import type { WorkspaceTab } from "./Header";
 
 interface DocsViewProps {
@@ -45,11 +51,26 @@ pub fn settle_at_expiry(env: &Env, guard_id: &Address, asset: &Symbol, expiry: u
 
 export function DocsView({ onNavigate }: DocsViewProps) {
   const [copiedSdk, setCopiedSdk] = useState(false);
+  const [sdkAsset, setSdkAsset] = useState<SupportedAsset>("XLM");
+  const [sdkLoading, setSdkLoading] = useState(false);
+  const [sdkResult, setSdkResult] = useState<Awaited<
+    ReturnType<typeof simulateGuardedPrice>
+  > | null>(null);
 
   function handleCopySdk() {
     navigator.clipboard.writeText(RUST_SDK_SNIPPET);
     setCopiedSdk(true);
     setTimeout(() => setCopiedSdk(false), 1800);
+  }
+
+  async function handleSimulateSdk() {
+    setSdkLoading(true);
+    try {
+      const res = await simulateGuardedPrice(sdkAsset);
+      setSdkResult(res);
+    } finally {
+      setSdkLoading(false);
+    }
   }
 
   return (
@@ -276,6 +297,81 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             <pre className="overflow-x-auto font-mono text-xs leading-[1.65] text-text-inverse">
               <code>{RUST_SDK_SNIPPET}</code>
             </pre>
+          </div>
+
+          {/* Live Return Simulator */}
+          <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-text-primary">
+                  Test Live Protocol 30 Return (
+                  <code className="font-mono">get_guarded_price</code>)
+                </div>
+                <p className="mt-0.5 text-[11px] text-text-muted">
+                  Zero gas, no wallet required — calls{" "}
+                  <code className="font-mono">oracle-guard</code> directly on
+                  Stellar Testnet RPC.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-border-subtle bg-bg-surface p-0.5">
+                  {SUPPORTED_ASSETS.map((sym) => {
+                    const active = sym === sdkAsset;
+                    return (
+                      <button
+                        key={sym}
+                        type="button"
+                        onClick={() => {
+                          setSdkAsset(sym);
+                          setSdkResult(null);
+                        }}
+                        className={`pressable rounded-md px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                          active
+                            ? "bg-accent-subtle text-accent-text"
+                            : "text-text-secondary hover:text-text-primary"
+                        }`}
+                      >
+                        {sym}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  disabled={sdkLoading}
+                  onClick={() => void handleSimulateSdk()}
+                  className="pressable inline-flex items-center gap-1.5 rounded-lg bg-accent-solid px-3 py-1.5 text-xs font-semibold text-text-on-accent hover:bg-accent-solid-hover disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={12}
+                    strokeWidth={2}
+                    className={sdkLoading ? "motion-safe:animate-spin" : ""}
+                  />
+                  <span>
+                    {sdkLoading ? "Calling RPC…" : "Simulate Live Return"}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {sdkResult ? (
+              <div
+                className={`mt-3 overflow-x-auto rounded-lg border px-3 py-2.5 font-mono text-[11px] ${
+                  sdkResult.ok
+                    ? "border-success-border bg-success-subtle text-success-text"
+                    : "border-danger-border bg-danger-subtle text-danger-text"
+                }`}
+              >
+                {sdkResult.ok
+                  ? `GuardedPrice { price: ${sdkResult.price.toString()} (${formatPrice8(sdkResult.price, sdkAsset)}), spread_bps: ${sdkResult.spreadBps}, fresh_count: ${sdkResult.freshCount}, timestamp: ${sdkResult.timestamp} }`
+                  : `Err(GuardError #${sdkResult.code ?? "?"}: ${sdkResult.name ?? "Unknown"}) — ${sdkResult.friendly}`}
+              </div>
+            ) : (
+              <p className="mt-3 font-mono text-[11px] text-text-muted">
+                Select an asset and click &ldquo;Simulate Live Return&rdquo; to
+                inspect the exact on-chain struct.
+              </p>
+            )}
           </div>
         </section>
 
