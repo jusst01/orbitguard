@@ -1,112 +1,608 @@
 {
-  "schemaVersion": 1,
-  "generatedAtUtc": "2026-12-25T13:08:19.814Z",
-  "reproduceCommand": "node scripts/replay-historical-30d.mjs",
-  "windowDays": 30,
-  "candleIntervalSecs": 3600,
-  "venues": [
-    "Kraken",
-    "Coinbase",
-    "Bitstamp"
-  ],
-  "guardPolicy": {
+  "mandate": "BM-2612-001 Slice B",
+  "generatedAt": "2026-12-23T15:26:49.713Z",
+  "reproduce": "node scripts/replay-historical-30d.mjs",
+  "logicSource": "contracts/oracle-guard/src/lib.rs evaluate() @ 23f9e1d (V2 in-repo; Slice A V3 not yet landed) + deployments/testnet.json oracleGuard config",
+  "guardConfig": {
     "minQuorum": 2,
+    "maxStalenessSecs": 900,
     "maxDeviationBps": 200,
     "maxJumpBps": 1000,
+    "maxFutureSkewSecs": 60,
     "targetDecimals": 8
   },
-  "totals": {
-    "alignedTicks": 2163,
-    "threeVenueTicks": 2157,
-    "naturalOutliersPruned": 0,
-    "naturalCircuitHalts": 0,
-    "adversarialSpoofTicksTested": 2157,
-    "adversarialSpoof3FeedPrunedHealthy": 2157,
-    "adversarialSpoof2FeedHaltedError5": 2157
+  "window": {
+    "startUtc": "2026-11-23T15:00:00.000Z",
+    "endUtc": "2026-12-23T15:00:00.000Z",
+    "days": 30,
+    "bucketSecs": 3600,
+    "bucketsPerAsset": 720
   },
-  "assets": [
+  "candleConvention": "feed reading = candle close @ bucketStart+3600; guard evaluated at bucketStart+3600; missing candle carries last close forward so age grows past 900s staleness",
+  "injectionSeed": 2612001,
+  "assets": {
+    "XLM": {
+      "venueAttempts": [
+        {
+          "venue": "kraken",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 721,
+          "candlesInWindow": 720
+        },
+        {
+          "venue": "coinbase",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 720,
+          "candlesInWindow": 719
+        },
+        {
+          "venue": "bitstamp",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 1000,
+          "candlesInWindow": 720
+        }
+      ],
+      "venuesUsed": [
+        "kraken",
+        "coinbase",
+        "bitstamp"
+      ],
+      "coverage": {
+        "kraken": {
+          "quote": "USD",
+          "candlesInWindow": 720,
+          "expectedBuckets": 720,
+          "missingBuckets": 0,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        },
+        "coinbase": {
+          "quote": "USD",
+          "candlesInWindow": 719,
+          "expectedBuckets": 720,
+          "missingBuckets": 1,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        },
+        "bitstamp": {
+          "quote": "USD",
+          "candlesInWindow": 720,
+          "expectedBuckets": 720,
+          "missingBuckets": 0,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        }
+      },
+      "cleanReplay": {
+        "ticksEvaluated": 720,
+        "healthyTicks": 720,
+        "haltedTicks": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "anomalyTicks": 0,
+        "rawSpreadBps": {
+          "count": 720,
+          "median": 6,
+          "p95": 20,
+          "p99": 35,
+          "max": 50
+        },
+        "effectiveSpreadBps": {
+          "count": 720,
+          "median": 6,
+          "p95": 20,
+          "p99": 35,
+          "max": 50
+        }
+      },
+      "injectedReplay": {
+        "faultInjected": 16,
+        "faultPrunedHealthy": 16,
+        "faultHalted": 0,
+        "faultPassedUnpruned": 0,
+        "wickInjected": 15,
+        "wickPrunedHealthy": 0,
+        "wickHalted": 0,
+        "wickPassedUnpruned": 15
+      }
+    },
+    "BTC": {
+      "venueAttempts": [
+        {
+          "venue": "kraken",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 721,
+          "candlesInWindow": 720
+        },
+        {
+          "venue": "coinbase",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 720,
+          "candlesInWindow": 719
+        },
+        {
+          "venue": "bitstamp",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 1000,
+          "candlesInWindow": 720
+        }
+      ],
+      "venuesUsed": [
+        "kraken",
+        "coinbase",
+        "bitstamp"
+      ],
+      "coverage": {
+        "kraken": {
+          "quote": "USD",
+          "candlesInWindow": 720,
+          "expectedBuckets": 720,
+          "missingBuckets": 0,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        },
+        "coinbase": {
+          "quote": "USD",
+          "candlesInWindow": 719,
+          "expectedBuckets": 720,
+          "missingBuckets": 1,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        },
+        "bitstamp": {
+          "quote": "USD",
+          "candlesInWindow": 720,
+          "expectedBuckets": 720,
+          "missingBuckets": 0,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        }
+      },
+      "cleanReplay": {
+        "ticksEvaluated": 720,
+        "healthyTicks": 720,
+        "haltedTicks": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "anomalyTicks": 0,
+        "rawSpreadBps": {
+          "count": 720,
+          "median": 1,
+          "p95": 4,
+          "p99": 7,
+          "max": 16
+        },
+        "effectiveSpreadBps": {
+          "count": 720,
+          "median": 1,
+          "p95": 4,
+          "p99": 7,
+          "max": 16
+        }
+      },
+      "injectedReplay": {
+        "faultInjected": 24,
+        "faultPrunedHealthy": 24,
+        "faultHalted": 0,
+        "faultPassedUnpruned": 0,
+        "wickInjected": 16,
+        "wickPrunedHealthy": 0,
+        "wickHalted": 0,
+        "wickPassedUnpruned": 16
+      }
+    },
+    "ETH": {
+      "venueAttempts": [
+        {
+          "venue": "kraken",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 721,
+          "candlesInWindow": 720
+        },
+        {
+          "venue": "coinbase",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 720,
+          "candlesInWindow": 719
+        },
+        {
+          "venue": "bitstamp",
+          "quote": "USD",
+          "ok": true,
+          "candlesReturned": 1000,
+          "candlesInWindow": 720
+        }
+      ],
+      "venuesUsed": [
+        "kraken",
+        "coinbase",
+        "bitstamp"
+      ],
+      "coverage": {
+        "kraken": {
+          "quote": "USD",
+          "candlesInWindow": 720,
+          "expectedBuckets": 720,
+          "missingBuckets": 0,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        },
+        "coinbase": {
+          "quote": "USD",
+          "candlesInWindow": 719,
+          "expectedBuckets": 720,
+          "missingBuckets": 1,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        },
+        "bitstamp": {
+          "quote": "USD",
+          "candlesInWindow": 720,
+          "expectedBuckets": 720,
+          "missingBuckets": 0,
+          "firstBucketUtc": "2026-11-23T15:00:00.000Z",
+          "lastBucketUtc": "2026-12-23T14:00:00.000Z"
+        }
+      },
+      "cleanReplay": {
+        "ticksEvaluated": 720,
+        "healthyTicks": 720,
+        "haltedTicks": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "anomalyTicks": 0,
+        "rawSpreadBps": {
+          "count": 720,
+          "median": 2,
+          "p95": 6,
+          "p99": 9,
+          "max": 24
+        },
+        "effectiveSpreadBps": {
+          "count": 720,
+          "median": 2,
+          "p95": 6,
+          "p99": 9,
+          "max": 24
+        }
+      },
+      "injectedReplay": {
+        "faultInjected": 19,
+        "faultPrunedHealthy": 19,
+        "faultHalted": 0,
+        "faultPassedUnpruned": 0,
+        "wickInjected": 19,
+        "wickPrunedHealthy": 1,
+        "wickHalted": 0,
+        "wickPassedUnpruned": 18
+      }
+    }
+  },
+  "totals": {
+    "ticksEvaluated": 2160,
+    "healthyTicks": 2160,
+    "haltedTicks": 0,
+    "haltedByError": {
+      "4": 0,
+      "5": 0,
+      "6": 0
+    },
+    "ticksWithPruning": 0,
+    "prunedFeedCount": 0,
+    "anomalyTicks": 0,
+    "rawSpreadBps": {
+      "count": 2160,
+      "median": 2,
+      "p95": 13,
+      "p99": 25,
+      "max": 50
+    },
+    "effectiveSpreadBps": {
+      "count": 2160,
+      "median": 2,
+      "p95": 13,
+      "p99": 25,
+      "max": 50
+    }
+  },
+  "notes": [
+    "Hourly cadence: jump guard (#6) cannot arm in the main replay because last-accepted is 3600s old, outside the 900s staleness window (lib.rs evaluate jump block) — by contract design, measured not assumed. Jump paths are exercised in faultSuite at 60s cadence on real base prices.",
+    "Two-venue collusion within the 1000bps jump cap: the honest feed is pruned as the outlier and the colluded median passes (see faultSuite) — inherent to 2-of-3 median+pruning; the jump cap bounds a single-step move to <=1000bps per accepted tick.",
+    "Prices are venue candle closes normalized to 8 decimals (TARGET_DECIMALS); Coinbase returns JSON numbers, parsed via String(number) then exact decimal-string conversion.",
+    "No paid API key used; all endpoints are public. Venue coverage shortfalls, if any, are reported per asset under coverage.missingBuckets — figures are as measured, not padded to 30 days."
+  ],
+  "faultSuite": [
     {
       "asset": "XLM",
-      "windowStartUtc": "2026-11-25T13:00:00.000Z",
-      "windowEndUtc": "2026-12-25T13:00:00.000Z",
-      "venueCandleCounts": {
-        "kraken": 721,
-        "coinbase": 720,
-        "bitstamp": 720
-      },
-      "alignedTicks": 721,
-      "threeVenueTicks": 719,
-      "twoVenueTicks": 2,
-      "spreadDistributionBps": {
-        "median": 6,
-        "p95": 19,
-        "p99": 35,
-        "max": 50
-      },
-      "maxJumpBps": 715,
-      "naturalOutliersPruned": 0,
-      "naturalCircuitHalts": 0,
-      "adversarialSpoofPlus15Pct": {
-        "ticksTested": 719,
-        "threeFeedPrunedAndHealthy": 719,
-        "threeFeedCircuitHalted": 0,
-        "twoFeedError5Halted": 719
+      "scenario": "flash-divergence-all-venues +1500bps (jump)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "flash-divergence-all-venues -1500bps (jump)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "single-venue spoof +800bps (prune)",
+      "expected": "healthy, 1 pruned",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=1,fresh=3)": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "two-venue collusion +800bps (within jump cap)",
+      "expected": "measured (see note)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=1,fresh=3)": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "two-venue collusion +1500bps (jump cap)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "one venue stale 3600s, two fresh",
+      "expected": "healthy (quorum 2/3)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2)": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "two venues stale 3600s (quorum break)",
+      "expected": "halt #4",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#4": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "one venue future-skew +3600s, two fresh",
+      "expected": "healthy (skewed feed not fresh)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2)": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "two-feed spread blowout +/-300bps (no pruning at 2 feeds)",
+      "expected": "halt #5",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#5": 10
+      }
+    },
+    {
+      "asset": "XLM",
+      "scenario": "staleness boundary: age exactly 900s fresh, 901s stale (2 feeds)",
+      "expected": "900s healthy / 901s halt #4",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2) | 901s:halt#4": 10
       }
     },
     {
       "asset": "BTC",
-      "windowStartUtc": "2026-11-25T13:00:00.000Z",
-      "windowEndUtc": "2026-12-25T13:00:00.000Z",
-      "venueCandleCounts": {
-        "kraken": 721,
-        "coinbase": 720,
-        "bitstamp": 720
-      },
-      "alignedTicks": 721,
-      "threeVenueTicks": 719,
-      "twoVenueTicks": 2,
-      "spreadDistributionBps": {
-        "median": 1,
-        "p95": 4,
-        "p99": 7,
-        "max": 16
-      },
-      "maxJumpBps": 511,
-      "naturalOutliersPruned": 0,
-      "naturalCircuitHalts": 0,
-      "adversarialSpoofPlus15Pct": {
-        "ticksTested": 719,
-        "threeFeedPrunedAndHealthy": 719,
-        "threeFeedCircuitHalted": 0,
-        "twoFeedError5Halted": 719
+      "scenario": "flash-divergence-all-venues +1500bps (jump)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "flash-divergence-all-venues -1500bps (jump)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "single-venue spoof +800bps (prune)",
+      "expected": "healthy, 1 pruned",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=1,fresh=3)": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "two-venue collusion +800bps (within jump cap)",
+      "expected": "measured (see note)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=1,fresh=3)": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "two-venue collusion +1500bps (jump cap)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "one venue stale 3600s, two fresh",
+      "expected": "healthy (quorum 2/3)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2)": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "two venues stale 3600s (quorum break)",
+      "expected": "halt #4",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#4": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "one venue future-skew +3600s, two fresh",
+      "expected": "healthy (skewed feed not fresh)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2)": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "two-feed spread blowout +/-300bps (no pruning at 2 feeds)",
+      "expected": "halt #5",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#5": 10
+      }
+    },
+    {
+      "asset": "BTC",
+      "scenario": "staleness boundary: age exactly 900s fresh, 901s stale (2 feeds)",
+      "expected": "900s healthy / 901s halt #4",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2) | 901s:halt#4": 10
       }
     },
     {
       "asset": "ETH",
-      "windowStartUtc": "2026-11-25T13:00:00.000Z",
-      "windowEndUtc": "2026-12-25T13:00:00.000Z",
-      "venueCandleCounts": {
-        "kraken": 721,
-        "coinbase": 720,
-        "bitstamp": 720
-      },
-      "alignedTicks": 721,
-      "threeVenueTicks": 719,
-      "twoVenueTicks": 2,
-      "spreadDistributionBps": {
-        "median": 2,
-        "p95": 5,
-        "p99": 8,
-        "max": 24
-      },
-      "maxJumpBps": 704,
-      "naturalOutliersPruned": 0,
-      "naturalCircuitHalts": 0,
-      "adversarialSpoofPlus15Pct": {
-        "ticksTested": 719,
-        "threeFeedPrunedAndHealthy": 719,
-        "threeFeedCircuitHalted": 0,
-        "twoFeedError5Halted": 719
+      "scenario": "flash-divergence-all-venues +1500bps (jump)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "flash-divergence-all-venues -1500bps (jump)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "single-venue spoof +800bps (prune)",
+      "expected": "healthy, 1 pruned",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=1,fresh=3)": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "two-venue collusion +800bps (within jump cap)",
+      "expected": "measured (see note)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=1,fresh=3)": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "two-venue collusion +1500bps (jump cap)",
+      "expected": "halt #6",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#6": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "one venue stale 3600s, two fresh",
+      "expected": "healthy (quorum 2/3)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2)": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "two venues stale 3600s (quorum break)",
+      "expected": "halt #4",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#4": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "one venue future-skew +3600s, two fresh",
+      "expected": "healthy (skewed feed not fresh)",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2)": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "two-feed spread blowout +/-300bps (no pruning at 2 feeds)",
+      "expected": "halt #5",
+      "basesUsed": 10,
+      "outcomes": {
+        "halt#5": 10
+      }
+    },
+    {
+      "asset": "ETH",
+      "scenario": "staleness boundary: age exactly 900s fresh, 901s stale (2 feeds)",
+      "expected": "900s healthy / 901s halt #4",
+      "basesUsed": 10,
+      "outcomes": {
+        "healthy(pruned=0,fresh=2) | 901s:halt#4": 10
       }
     }
   ]

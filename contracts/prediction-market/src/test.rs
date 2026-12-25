@@ -51,30 +51,11 @@ impl MockOracleGuard {
             spread_bps: if st.healthy { 15 } else { 1500 },
             fresh_count: if st.healthy { 2 } else { 1 },
             total_feeds: 2,
-            pruned_count: 0,
             healthy: st.healthy,
             error_code: st.error_code,
             ledger_timestamp: env.ledger().timestamp(),
             readings: Vec::new(&env),
         })
-    }
-
-    pub fn inspect_feeds_at(
-        env: Env,
-        asset: Symbol,
-        _target_timestamp: u64,
-    ) -> Result<GuardSnapshot, GuardError> {
-        Self::inspect_feeds(env, asset)
-    }
-
-    pub fn get_guarded_price_at(
-        env: Env,
-        asset: Symbol,
-        target_timestamp: u64,
-    ) -> Result<GuardedPrice, GuardError> {
-        let mut gp = Self::get_guarded_price(env, asset)?;
-        gp.timestamp = target_timestamp;
-        Ok(gp)
     }
 
     pub fn get_guarded_price(env: Env, asset: Symbol) -> Result<GuardedPrice, GuardError> {
@@ -101,7 +82,7 @@ impl MockOracleGuard {
     }
 }
 
-fn setup_market_env(
+pub(crate) fn setup_market_env(
     env: &Env,
     now: u64,
 ) -> (

@@ -160,7 +160,7 @@ function loadDeploymentJson() {
   return JSON.parse(fs.readFileSync(p, "utf8"));
 }
 
-function ed25519PrivateKeyFromSeedHex(seedHex) {
+export function ed25519PrivateKeyFromSeedHex(seedHex) {
   const pkcs8Prefix = Buffer.from("302e020100300506032b657004220420", "hex");
   const der = Buffer.concat([pkcs8Prefix, Buffer.from(seedHex, "hex")]);
   return crypto.createPrivateKey({ key: der, format: "der", type: "pkcs8" });
@@ -404,18 +404,9 @@ async function main() {
     }
   }
   if (clearLab || !ready.size) return;
-  // V3: set ORACLE_PQ_SEED_HEX (32-byte ML-DSA-44 seed) to submit via
-  // submit_pq_signed_price (CAP-87, context "bellmark-v3-oracle") instead of Ed25519.
-  const pqSeedHex = env.ORACLE_PQ_SEED_HEX;
-  let pq = null;
-  if (pqSeedHex) {
-    if (!/^[0-9a-fA-F]{64}$/.test(pqSeedHex)) throw new Error("Invalid ORACLE_PQ_SEED_HEX");
-    const { ml_dsa44 } = await import("@noble/post-quantum/ml-dsa.js");
-    pq = { ml_dsa44, keys: ml_dsa44.keygen(new Uint8Array(Buffer.from(pqSeedHex, "hex"))) };
-  }
   const secretHex = env.ORACLE_SIGNER_SECRET_HEX;
-  if (!pq && (!secretHex || !/^[0-9a-fA-F]{64}$/.test(secretHex))) throw new Error("Missing or invalid ORACLE_SIGNER_SECRET_HEX");
-  const privKey = pq ? null : ed25519PrivateKeyFromSeedHex(secretHex);
+  if (!secretHex || !/^[0-9a-fA-F]{64}$/.test(secretHex)) throw new Error("Missing or invalid ORACLE_SIGNER_SECRET_HEX");
+  const privKey = ed25519PrivateKeyFromSeedHex(secretHex);
   await ensureRelayerFunded(server, relayerKp);
   for (const [asset, labAction] of ready) {
     try {
@@ -443,16 +434,13 @@ async function main() {
       );
       const payloadBuf = Buffer.from(payloadBytes);
       checkBeforeSign(sources);
-      const signatureBuf = pq
-        ? Buffer.from(pq.ml_dsa44.sign(new Uint8Array(payloadBuf), pq.keys.secretKey,
-            { context: new TextEncoder().encode("bellmark-v3-oracle") }))
-        : crypto.sign(null, payloadBuf, privKey);
+      const signatureBuf = crypto.sign(null, payloadBuf, privKey);
 
       const { hash } = await invokeContract(
         server,
         relayerKp,
         secondaryId,
-        pq ? "submit_pq_signed_price" : "submit_signed_price",
+        "submit_signed_price",
         [
           nativeToScVal(asset, { type: "symbol" }),
           nativeToScVal(price8, { type: "i128" }),

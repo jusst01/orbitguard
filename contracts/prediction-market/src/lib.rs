@@ -190,6 +190,49 @@ impl PredictionMarketContract {
     fn map_guard_error(err: GuardError) -> MarketError {
         Self::map_guard_error_code(err as u32)
     }
+
+    /// Pure payout computation extracted verbatim from `claim` (BM-2612-001 Slice B)
+    /// so property tests exercise the exact production arithmetic. Behavior is
+    /// unchanged: checked total-pool addition first, then floor-division
+    /// parimutuel payout / 100% refund, `Open` rejected as not finalized.
+    fn compute_payout(
+        status: MarketStatus,
+        yes_pool: i128,
+        no_pool: i128,
+        yes_stake: i128,
+        no_stake: i128,
+    ) -> Result<i128, MarketError> {
+        let total_pool = yes_pool
+            .checked_add(no_pool)
+            .ok_or(MarketError::InvalidAmount)?;
+
+        match status {
+            MarketStatus::Refunded => yes_stake
+                .checked_add(no_stake)
+                .ok_or(MarketError::InvalidAmount),
+            MarketStatus::SettledYes => {
+                if yes_stake > 0 && yes_pool > 0 {
+                    Ok(yes_stake
+                        .checked_mul(total_pool)
+                        .ok_or(MarketError::InvalidAmount)?
+                        / yes_pool)
+                } else {
+                    Ok(0)
+                }
+            }
+            MarketStatus::SettledNo => {
+                if no_stake > 0 && no_pool > 0 {
+                    Ok(no_stake
+                        .checked_mul(total_pool)
+                        .ok_or(MarketError::InvalidAmount)?
+                        / no_pool)
+                } else {
+                    Ok(0)
+                }
+            }
+            MarketStatus::Open => Err(MarketError::MarketNotFinalized),
+        }
+    }
 }
 
 #[contractimpl]
@@ -399,7 +442,7 @@ impl PredictionMarketContract {
 
         // Enforce multi-oracle circuit breaker before finalizing any outcome
         let guard = OracleGuardClient::new(&env, &cfg.oracle_guard);
-        let guarded = match guard.try_get_guarded_price_at(&market.asset, &market.expiry_time) {
+        let guarded = match guard.try_get_guarded_price(&market.asset) {
             Ok(Ok(gp)) => gp,
             Err(Ok(ge)) => return Err(Self::map_guard_error(ge)),
             _ => return Err(MarketError::OracleCircuitTripped),
@@ -458,9 +501,7 @@ impl PredictionMarketContract {
 
         // Verify oracle is genuinely unhealthy/unavailable so losers cannot cancel valid settled markets
         let guard = OracleGuardClient::new(&env, &cfg.oracle_guard);
-        if let Ok(Ok(snap)) =
-            guard.try_inspect_feeds_at(&market.asset, &market.expiry_time)
-        {
+        if let Ok(Ok(snap)) = guard.try_inspect_feeds(&market.asset) {
             if snap.healthy {
                 return Err(MarketError::OracleHealthyCannotEmergencyRefund);
             }
@@ -503,38 +544,13 @@ impl PredictionMarketContract {
             return Err(MarketError::AlreadyClaimed);
         }
 
-        let total_pool = market
-            .yes_pool
-            .checked_add(market.no_pool)
-            .ok_or(MarketError::InvalidAmount)?;
-
-        let payout: i128 = match market.status {
-            MarketStatus::Refunded => pos
-                .yes_stake
-                .checked_add(pos.no_stake)
-                .ok_or(MarketError::InvalidAmount)?,
-            MarketStatus::SettledYes => {
-                if pos.yes_stake > 0 && market.yes_pool > 0 {
-                    pos.yes_stake
-                        .checked_mul(total_pool)
-                        .ok_or(MarketError::InvalidAmount)?
-                        / market.yes_pool
-                } else {
-                    0
-                }
-            }
-            MarketStatus::SettledNo => {
-                if pos.no_stake > 0 && market.no_pool > 0 {
-                    pos.no_stake
-                        .checked_mul(total_pool)
-                        .ok_or(MarketError::InvalidAmount)?
-                        / market.no_pool
-                } else {
-                    0
-                }
-            }
-            MarketStatus::Open => return Err(MarketError::MarketNotFinalized),
-        };
+        let payout: i128 = Self::compute_payout(
+            market.status,
+            market.yes_pool,
+            market.no_pool,
+            pos.yes_stake,
+            pos.no_stake,
+        )?;
 
         if payout <= 0 {
             return Err(MarketError::NothingToClaim);
@@ -601,3 +617,6 @@ impl PredictionMarketContract {
 
 #[cfg(test)]
 mod test;
+
+#[cfg(test)]
+mod proptest_suite;

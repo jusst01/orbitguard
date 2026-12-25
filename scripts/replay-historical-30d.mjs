@@ -1,19 +1,44 @@
 #!/usr/bin/env node
 /**
- * Bellmark V3 — 30-Day Empirical Multi-Venue Oracle Replay
+ * BM-2612-001 Slice B — 30-day historical replay of the oracle-guard
+ * 4-invariant logic against public OHLCV candles (no paid API key).
  *
- * Fetches public hourly OHLCV close prices for XLM, BTC, and ETH over the past
- * 30 days from three independent spot exchanges (Kraken, Coinbase, Bitstamp) —
- * zero API keys required — and replays every aligned hourly tick through an
- * exact BigInt replica of `oracle-guard` V3's 4-invariant circuit breaker and
- * outlier-pruning quorum logic.
+ * Venues (primary): Kraken + Coinbase + Bitstamp, hourly candles, 30 days,
+ * XLM/BTC/ETH vs USD. Fallbacks (only if a primary venue fails outright):
+ * Binance (USDT) then CryptoCompare (USD); the venue actually used and the
+ * exact error of every failed attempt are recorded in the report.
  *
- * Also executes an adversarial single-venue +15% spoof stress test across every
- * 3-venue tick to measure how often 3-feed outlier pruning preserves liveness
- * vs. a 2-feed quorum halting cleanly with Error #5 (OracleDeviationExceeded).
+ * Guard logic is a faithful off-chain replica of
+ * contracts/oracle-guard/src/lib.rs `evaluate()` (V2 @ 23f9e1d, the code in
+ * this repo; Slice A V3 not yet landed):
+ *   - freshness: valid price, ts <= ledger + 60s future-skew,
+ *     age <= max_staleness_secs (900s)                -> else not fresh
+ *   - quorum: fresh_count >= min_quorum (2)           -> else error #4
+ *   - outlier pruning (>=3 fresh): inliers within max_deviation_bps (200)
+ *     of the raw median; if inliers >= quorum, median/min/max/spread are
+ *     recomputed over inliers only (outliers pruned); else error #5
+ *   - spread: (max-min)*10000/median <= 200 bps       -> else error #5
+ *   - jump: if last accepted price is within the staleness window,
+ *     |median-last|*10000/last <= max_jump_bps (1000) -> else error #6
+ *   - calc_bps floors (integer division); even-count median is a+(b-a)/2;
+ *     prices normalized to 8 decimals (TARGET_DECIMALS) as BigInt.
+ * Replay models the get_guarded_price path: LastAccepted updates only on a
+ * healthy tick. (inspect_feeds does not update it on-chain.)
  *
- * Usage:
- *   node scripts/replay-historical-30d.mjs
+ * Candle convention: a venue feed reading for hour bucket B carries the
+ * candle close price with timestamp B+3600 (close time); the guard is
+ * evaluated at ledger time B+3600. A missing candle leaves the venue's last
+ * close in place, so its age grows past 900s and it goes stale — exactly
+ * how a silent feed behaves on-chain. Hourly granularity is the finest at
+ * which all three venues serve a full 30 days (Kraken OHLC caps at 720
+ * candles). Consequence, reported honestly: at hourly cadence the jump
+ * guard never arms in the main replay (last accepted is 3600s old, outside
+ * the 900s window — by contract design). The deterministic fault suite
+ * therefore re-evaluates real base prices at 60s cadence to exercise the
+ * jump/stale/quorum paths.
+ *
+ * Reproduce: node scripts/replay-historical-30d.mjs
+ * Output:    evidence/replay-report.json
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -21,356 +46,541 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const OUT_PATH = path.join(ROOT, "evidence", "replay-report.json");
 
 const ASSETS = ["XLM", "BTC", "ETH"];
 const DAYS = 30;
-const HOUR_SECS = 3600;
-const MAX_DEVIATION_BPS = 200;
-const MAX_JUMP_BPS = 1000;
-const MIN_QUORUM = 2;
+const BUCKET_SECS = 3600;
+const SEED = 2612001; // deterministic fault injection
 
-const KRAKEN_PAIR = { XLM: "XXLMZUSD", BTC: "XXBTZUSD", ETH: "XETHZUSD" };
-const BITSTAMP_PAIR = { XLM: "xlmusd", BTC: "btcusd", ETH: "ethusd" };
+// Guard config: deployments/testnet.json oracleGuard (V2 live) + lib.rs consts.
+export const GUARD = {
+  minQuorum: 2,
+  maxStalenessSecs: 900,
+  maxDeviationBps: 200,
+  maxJumpBps: 1000,
+  maxFutureSkewSecs: 60, // MAX_FUTURE_SKEW_SECS in lib.rs
+  targetDecimals: 8, // TARGET_DECIMALS in lib.rs
+};
 
-function toPrice8(raw) {
-  const s = typeof raw === "string" ? raw : String(raw);
-  if (!/^\d+(?:\.\d+)?$/.test(s)) {
-    const n = Number(raw);
-    if (!Number.isFinite(n) || n <= 0) return null;
-    return BigInt(Math.round(n * 1e8));
-  }
-  const [whole, frac = ""] = s.split(".");
-  const padded = frac.padEnd(9, "0");
-  return BigInt(whole + padded.slice(0, 8)) + (padded[8] >= "5" ? 1n : 0n);
+// ---------- deterministic RNG (mulberry32) ----------
+export function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-function floorHour(tsSec) {
-  return Math.floor(tsSec / HOUR_SECS) * HOUR_SECS;
+// ---------- price parsing: decimal string -> BigInt at 8dp (round half up) ----------
+export function toPrice8(value) {
+  const s = typeof value === "number" ? String(value) : value;
+  if (typeof s !== "string" || !/^\d+(?:\.\d+)?$/.test(s)) return null;
+  const [whole, fraction = ""] = s.split(".");
+  const digits = fraction.padEnd(9, "0");
+  const v = BigInt(whole + digits.slice(0, 8)) + (digits[8] >= "5" ? 1n : 0n);
+  return v > 0n ? v : null;
 }
 
-function calcBps(diff, base) {
+// ---------- faithful replica of oracle-guard evaluate() ----------
+export function calcBps(diff, base) {
+  // lib.rs calc_bps: floor(diff * 10000 / base); overflow -> u32::MAX
   if (diff <= 0n) return 0;
-  if (base <= 0n) return 0xffffffff;
+  if (base <= 0n) return 4294967295;
   const v = (diff * 10000n) / base;
-  return v > 0xffffffffn ? 0xffffffff : Number(v);
-}
-
-function absDiff(a, b) {
-  return a >= b ? a - b : b - a;
+  return v > 4294967295n ? 4294967295 : Number(v);
 }
 
 function sortedMedian(sorted) {
   const mid = Math.floor(sorted.length / 2);
   if (sorted.length % 2 === 1) return sorted[mid];
-  return sorted[mid - 1] + (sorted[mid] - sorted[mid - 1]) / 2n;
+  const a = sorted[mid - 1], b = sorted[mid];
+  return a + (b - a) / 2n; // lib.rs sorted_median (BigInt div truncates; b>=a)
 }
 
 /**
- * Exact BigInt replica of contracts/oracle-guard/src/lib.rs evaluate_at()
+ * feeds: [{venue, price8: BigInt|null, ts: number|null}]
+ * lastAccepted: {price8, ts} | null
+ * Returns snapshot mirroring GuardSnapshot + pruned venue names (V2 contract
+ * does not expose is_outlier; the replica derives it from the inlier set).
  */
-function evaluateGuard(prices8, lastAcceptedPrice) {
-  if (prices8.length < MIN_QUORUM) {
-    return { healthy: false, errorCode: 4, spreadBps: 0, prunedCount: 0, median: 0n };
+export function evaluateGuard(feeds, ledgerTs, lastAccepted, cfg = GUARD) {
+  const readings = feeds.map((f) => {
+    const valid = typeof f.price8 === "bigint" && f.price8 > 0n && Number.isSafeInteger(f.ts);
+    const notFarFuture = valid && f.ts <= ledgerTs + cfg.maxFutureSkewSecs;
+    const ageSecs = valid ? Math.max(0, ledgerTs - f.ts) : ledgerTs;
+    const isFresh = valid && notFarFuture && ageSecs <= cfg.maxStalenessSecs;
+    return { venue: f.venue, price8: valid ? f.price8 : 0n, ts: valid ? f.ts : 0, ageSecs, isFresh, isValid: valid };
+  });
+  const fresh = readings.filter((r) => r.isFresh);
+  const freshCount = fresh.length;
+  const base = { freshCount, totalFeeds: feeds.length, readings, pruned: [] };
+  if (freshCount < cfg.minQuorum || freshCount === 0) {
+    return { ...base, healthy: false, errorCode: 4, medianPrice8: 0n, spreadBps: 0, rawSpreadBps: null, effectiveCount: freshCount };
   }
-  const sorted = [...prices8].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  const rawMin = sorted[0];
-  const rawMax = sorted[sorted.length - 1];
+  const sorted = fresh.map((r) => r.price8).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  const rawMin = sorted[0], rawMax = sorted[sorted.length - 1];
   const rawMedian = sortedMedian(sorted);
+  const rawSpreadBps = calcBps(rawMax - rawMin, rawMedian);
 
-  let median = rawMedian;
-  let spreadBps = 0;
-  let prunedCount = 0;
-
-  if (sorted.length >= 3) {
-    const inliers = sorted.filter(
-      (p) => calcBps(absDiff(p, rawMedian), rawMedian) <= MAX_DEVIATION_BPS
-    );
-    prunedCount = sorted.length - inliers.length;
-    if (inliers.length < MIN_QUORUM) {
-      return {
-        healthy: false,
-        errorCode: 5,
-        spreadBps: calcBps(rawMax - rawMin, rawMedian),
-        prunedCount,
-        median: rawMedian,
-      };
-    }
-    const inMin = inliers[0];
-    const inMax = inliers[inliers.length - 1];
-    median = sortedMedian(inliers);
-    spreadBps = calcBps(inMax - inMin, median);
-  } else {
-    spreadBps = calcBps(rawMax - rawMin, rawMedian);
-  }
-
-  if (spreadBps > MAX_DEVIATION_BPS) {
-    return { healthy: false, errorCode: 5, spreadBps, prunedCount, median };
-  }
-
-  let jumpBps = 0;
-  if (lastAcceptedPrice !== null && lastAcceptedPrice > 0n) {
-    jumpBps = calcBps(absDiff(median, lastAcceptedPrice), lastAcceptedPrice);
-    if (jumpBps > MAX_JUMP_BPS) {
-      return { healthy: false, errorCode: 6, spreadBps, prunedCount, median, jumpBps };
-    }
-  }
-
-  return { healthy: true, errorCode: 0, spreadBps, prunedCount, median, jumpBps };
-}
-
-function percentile(sortedNums, p) {
-  if (sortedNums.length === 0) return 0;
-  const idx = Math.min(
-    sortedNums.length - 1,
-    Math.max(0, Math.ceil((p / 100) * sortedNums.length) - 1)
-  );
-  return sortedNums[idx];
-}
-
-async function fetchJson(url, timeoutMs = 12000) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "Bellmark-Oracle-Replay/3.0",
-      },
+  let median, min, max, spreadBps, effectiveCount, pruned = [];
+  if (freshCount >= 3) {
+    const inliers = fresh.filter((r) => {
+      const dist = r.price8 >= rawMedian ? r.price8 - rawMedian : rawMedian - r.price8;
+      return calcBps(dist, rawMedian) <= cfg.maxDeviationBps;
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-    return await res.json();
-  } finally {
-    clearTimeout(timer);
+    if (inliers.length >= cfg.minQuorum) {
+      const inSorted = inliers.map((r) => r.price8).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+      min = inSorted[0]; max = inSorted[inSorted.length - 1];
+      median = sortedMedian(inSorted);
+      spreadBps = calcBps(max - min, median);
+      effectiveCount = inliers.length;
+      const inlierVenues = new Set(inliers.map((r) => r.venue));
+      pruned = fresh.filter((r) => !inlierVenues.has(r.venue)).map((r) => r.venue);
+    } else {
+      return { ...base, healthy: false, errorCode: 5, medianPrice8: rawMedian, spreadBps: rawSpreadBps, rawSpreadBps, effectiveCount: freshCount };
+    }
+  } else {
+    median = rawMedian; min = rawMin; max = rawMax;
+    spreadBps = rawSpreadBps; effectiveCount = freshCount;
   }
+  if (spreadBps > cfg.maxDeviationBps) {
+    return { ...base, healthy: false, errorCode: 5, medianPrice8: median, spreadBps, rawSpreadBps, effectiveCount, pruned };
+  }
+  if (cfg.maxJumpBps > 0 && lastAccepted && lastAccepted.price8 > 0n) {
+    const sinceLast = Math.max(0, ledgerTs - lastAccepted.ts);
+    if (sinceLast <= cfg.maxStalenessSecs) {
+      const diff = median >= lastAccepted.price8 ? median - lastAccepted.price8 : lastAccepted.price8 - median;
+      const jumpBps = calcBps(diff, lastAccepted.price8);
+      if (jumpBps > cfg.maxJumpBps) {
+        return { ...base, healthy: false, errorCode: 6, medianPrice8: median, spreadBps, rawSpreadBps, effectiveCount, pruned, jumpBps };
+      }
+    }
+  }
+  return { ...base, healthy: true, errorCode: 0, medianPrice8: median, spreadBps, rawSpreadBps, effectiveCount, pruned };
 }
 
-async function fetchKraken(asset, sinceSec) {
+// ---------- venue fetching (public endpoints, no API key) ----------
+const KRAKEN_PAIR = { XLM: "XXLMZUSD", BTC: "XXBTZUSD", ETH: "XETHZUSD" };
+const BITSTAMP_PAIR = { XLM: "xlmusd", BTC: "btcusd", ETH: "ethusd" };
+
+async function fetchJson(url, timeoutMs = 20000) {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { Accept: "application/json", "User-Agent": "Bellmark-Replay/1.0 (BM-2612-001)" },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} for ${url}`);
+  return res.json();
+}
+
+async function withRetry(label, fn, attempts = 3) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try { return await fn(); } catch (err) {
+      lastErr = err;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+    }
+  }
+  throw new Error(`${label}: ${lastErr?.message ?? lastErr}`);
+}
+
+// Each fetcher returns Map<bucketStartSec, {open,high,low,close} price8 BigInt>
+async function fetchKraken(asset) {
   const pair = KRAKEN_PAIR[asset];
-  const data = await fetchJson(
-    `https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=60&since=${sinceSec}`
-  );
-  const rows = data?.result?.[pair] ?? [];
+  const data = await withRetry(`kraken ${asset}`, () =>
+    fetchJson(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=60`));
+  if (data.error?.length) throw new Error(`kraken ${asset}: API error ${JSON.stringify(data.error)}`);
+  const rows = data.result?.[pair];
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error(`kraken ${asset}: empty OHLC result`);
   const map = new Map();
-  for (const r of rows) {
-    const ts = floorHour(Number(r[0]));
-    const close = toPrice8(r[4]);
-    if (ts >= sinceSec && close && close > 0n) map.set(ts, close);
+  for (const [t, o, h, l, c] of rows) {
+    const close = toPrice8(c);
+    if (close) map.set(t, { open: toPrice8(o), high: toPrice8(h), low: toPrice8(l), close });
   }
   return map;
 }
 
 async function fetchCoinbase(asset, startSec, endSec) {
   const map = new Map();
-  const chunkSecs = 250 * HOUR_SECS; // Coinbase caps at 300 candles/request
+  const chunkSecs = 240 * BUCKET_SECS; // <=300 candles per request
   for (let s = startSec; s < endSec; s += chunkSecs) {
-    const e = Math.min(endSec, s + chunkSecs);
-    const url =
-      `https://api.exchange.coinbase.com/products/${asset}-USD/candles` +
-      `?granularity=3600&start=${new Date(s * 1000).toISOString()}&end=${new Date(e * 1000).toISOString()}`;
-    const rows = await fetchJson(url);
-    if (Array.isArray(rows)) {
-      for (const r of rows) {
-        const ts = floorHour(Number(r[0]));
-        const close = toPrice8(r[4]); // [time, low, high, open, close, volume]
-        if (ts >= startSec && ts <= endSec && close && close > 0n) {
-          map.set(ts, close);
+    const e = Math.min(s + chunkSecs, endSec);
+    const url = `https://api.exchange.coinbase.com/products/${asset}-USD/candles?granularity=3600` +
+      `&start=${new Date(s * 1000).toISOString()}&end=${new Date(e * 1000).toISOString()}`;
+    const rows = await withRetry(`coinbase ${asset}`, () => fetchJson(url));
+    if (!Array.isArray(rows)) throw new Error(`coinbase ${asset}: unexpected payload ${JSON.stringify(rows).slice(0, 200)}`);
+    for (const [t, low, high, open, close] of rows) {
+      const c = toPrice8(close);
+      if (c) map.set(t, { open: toPrice8(open), high: toPrice8(high), low: toPrice8(low), close: c });
+    }
+  }
+  if (map.size === 0) throw new Error(`coinbase ${asset}: empty candles result`);
+  return map;
+}
+
+async function fetchBitstamp(asset) {
+  const pair = BITSTAMP_PAIR[asset];
+  const data = await withRetry(`bitstamp ${asset}`, () =>
+    fetchJson(`https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=3600&limit=1000`));
+  const rows = data?.data?.ohlc;
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error(`bitstamp ${asset}: empty ohlc result`);
+  const map = new Map();
+  for (const r of rows) {
+    const close = toPrice8(r.close);
+    if (close) map.set(Number(r.timestamp), { open: toPrice8(r.open), high: toPrice8(r.high), low: toPrice8(r.low), close });
+  }
+  return map;
+}
+
+// Fallbacks — only used if a primary venue fails outright for an asset.
+async function fetchBinance(asset) {
+  const rows = await withRetry(`binance ${asset}`, () =>
+    fetchJson(`https://api.binance.com/api/v3/klines?symbol=${asset}USDT&interval=1h&limit=720`));
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error(`binance ${asset}: empty klines`);
+  const map = new Map();
+  for (const [tMs, o, h, l, c] of rows) {
+    const close = toPrice8(c);
+    if (close) map.set(Math.floor(tMs / 1000), { open: toPrice8(o), high: toPrice8(h), low: toPrice8(l), close });
+  }
+  return map;
+}
+
+async function fetchCryptoCompare(asset) {
+  const data = await withRetry(`cryptocompare ${asset}`, () =>
+    fetchJson(`https://min-api.cryptocompare.com/data/v2/histohour?fsym=${asset}&tsym=USD&limit=720`));
+  const rows = data?.Data?.Data;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error(`cryptocompare ${asset}: ${data?.Message ?? "empty histohour result"}`);
+  }
+  const map = new Map();
+  for (const r of rows) {
+    const close = toPrice8(r.close);
+    if (close) map.set(r.time, { open: toPrice8(r.open), high: toPrice8(r.high), low: toPrice8(r.low), close });
+  }
+  return map;
+}
+
+const PRIMARY = [
+  { venue: "kraken", quote: "USD", fetch: (a) => fetchKraken(a) },
+  { venue: "coinbase", quote: "USD", fetch: (a, s, e) => fetchCoinbase(a, s, e) },
+  { venue: "bitstamp", quote: "USD", fetch: (a) => fetchBitstamp(a) },
+];
+const FALLBACKS = [
+  { venue: "binance", quote: "USDT", fetch: (a) => fetchBinance(a) },
+  { venue: "cryptocompare", quote: "USD", fetch: (a) => fetchCryptoCompare(a) },
+];
+
+// ---------- stats helpers ----------
+function percentile(sortedNums, p) {
+  if (sortedNums.length === 0) return null;
+  const idx = Math.min(sortedNums.length - 1, Math.ceil((p / 100) * sortedNums.length) - 1);
+  return sortedNums[Math.max(0, idx)];
+}
+function distribution(nums) {
+  if (nums.length === 0) return { count: 0, median: null, p95: null, p99: null, max: null };
+  const s = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  const median = s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  return { count: s.length, median, p95: percentile(s, 95), p99: percentile(s, 99), max: s[s.length - 1] };
+}
+
+// ---------- replay ----------
+function buildTicks(venueCandles, startSec, endSec) {
+  // venueCandles: [{venue, candles: Map}] -> per-bucket feed readings with
+  // last-known close carried forward (age grows when a candle is missing).
+  const last = new Map(); // venue -> {price8, ts, candle}
+  const ticks = [];
+  for (let b = startSec; b < endSec; b += BUCKET_SECS) {
+    const feeds = venueCandles.map(({ venue, candles }) => {
+      const candle = candles.get(b);
+      if (candle) last.set(venue, { price8: candle.close, ts: b + BUCKET_SECS, candle });
+      const l = last.get(venue);
+      return { venue, price8: l?.price8 ?? null, ts: l?.ts ?? null, candle: candle ?? null };
+    });
+    ticks.push({ bucketStart: b, ledgerTs: b + BUCKET_SECS, feeds });
+  }
+  return ticks;
+}
+
+function runReplay(ticks, transformFeeds = null) {
+  let lastAccepted = null;
+  const out = {
+    ticksEvaluated: 0, healthyTicks: 0, haltedTicks: 0,
+    haltedByError: { "4": 0, "5": 0, "6": 0 },
+    ticksWithPruning: 0, prunedFeedCount: 0,
+    rawSpreadsBps: [], effectiveSpreadsBps: [],
+    healthyMedians: [], // {bucketStart, medianPrice8} for fault-suite bases
+  };
+  for (const tick of ticks) {
+    const feeds = transformFeeds ? transformFeeds(tick) : tick.feeds;
+    const snap = evaluateGuard(feeds, tick.ledgerTs, lastAccepted);
+    out.ticksEvaluated++;
+    if (snap.rawSpreadBps !== null) out.rawSpreadsBps.push(snap.rawSpreadBps);
+    if (snap.pruned.length > 0) { out.ticksWithPruning++; out.prunedFeedCount += snap.pruned.length; }
+    if (snap.healthy) {
+      out.healthyTicks++;
+      out.effectiveSpreadsBps.push(snap.spreadBps);
+      out.healthyMedians.push({ bucketStart: tick.bucketStart, medianPrice8: snap.medianPrice8 });
+      lastAccepted = { price8: snap.medianPrice8, ts: tick.ledgerTs };
+    } else {
+      out.haltedTicks++;
+      out.haltedByError[String(snap.errorCode)] = (out.haltedByError[String(snap.errorCode)] ?? 0) + 1;
+    }
+  }
+  return out;
+}
+
+// Seeded single-venue fault + real-wick injection over the same ticks.
+function runInjectedReplay(ticks, rng) {
+  const stats = { faultInjected: 0, faultPrunedHealthy: 0, faultHalted: 0, faultPassedUnpruned: 0,
+    wickInjected: 0, wickPrunedHealthy: 0, wickHalted: 0, wickPassedUnpruned: 0 };
+  let lastAccepted = null;
+  for (const tick of ticks) {
+    const freshFeeds = tick.feeds.filter((f) => f.candle);
+    let feeds = tick.feeds;
+    let kind = null;
+    if (freshFeeds.length === 3) {
+      const roll = rng();
+      if (roll < 0.03) {
+        // single-venue fault: +/-500..1200 bps on one venue's close
+        const idx = Math.floor(rng() * 3);
+        const bps = 500 + Math.floor(rng() * 701);
+        const sign = rng() < 0.5 ? -1n : 1n;
+        feeds = tick.feeds.map((f, i) => i === idx
+          ? { ...f, price8: f.price8 + sign * (f.price8 * BigInt(bps)) / 10000n }
+          : f);
+        kind = "fault"; stats.faultInjected++;
+      } else if (roll < 0.05) {
+        // wick: replace one venue's close with its real candle high or low
+        const idx = Math.floor(rng() * 3);
+        const useHigh = rng() < 0.5;
+        const wickPrice = useHigh ? tick.feeds[idx].candle.high : tick.feeds[idx].candle.low;
+        if (wickPrice) {
+          feeds = tick.feeds.map((f, i) => i === idx ? { ...f, price8: wickPrice } : f);
+          kind = "wick"; stats.wickInjected++;
         }
       }
     }
-  }
-  return map;
-}
-
-async function fetchBitstamp(asset, startSec) {
-  const pair = BITSTAMP_PAIR[asset];
-  const data = await fetchJson(
-    `https://www.bitstamp.net/api/v2/ohlc/${pair}/?step=3600&limit=720`
-  );
-  const rows = data?.data?.ohlc ?? [];
-  const map = new Map();
-  for (const r of rows) {
-    const ts = floorHour(Number(r.timestamp));
-    const close = toPrice8(r.close);
-    if (ts >= startSec && close && close > 0n) map.set(ts, close);
-  }
-  return map;
-}
-
-async function replayAsset(asset, startSec, endSec) {
-  const [krakenRes, coinbaseRes, bitstampRes] = await Promise.allSettled([
-    fetchKraken(asset, startSec),
-    fetchCoinbase(asset, startSec, endSec),
-    fetchBitstamp(asset, startSec),
-  ]);
-
-  const kraken = krakenRes.status === "fulfilled" ? krakenRes.value : new Map();
-  const coinbase = coinbaseRes.status === "fulfilled" ? coinbaseRes.value : new Map();
-  const bitstamp = bitstampRes.status === "fulfilled" ? bitstampRes.value : new Map();
-
-  if (krakenRes.status === "rejected") console.warn(`[warn] Kraken ${asset}: ${krakenRes.reason.message}`);
-  if (coinbaseRes.status === "rejected") console.warn(`[warn] Coinbase ${asset}: ${coinbaseRes.reason.message}`);
-  if (bitstampRes.status === "rejected") console.warn(`[warn] Bitstamp ${asset}: ${bitstampRes.reason.message}`);
-
-  const allTs = [...new Set([...kraken.keys(), ...coinbase.keys(), ...bitstamp.keys()])].sort(
-    (a, b) => a - b
-  );
-
-  const spreads = [];
-  let alignedTicks = 0;
-  let threeVenueTicks = 0;
-  let twoVenueTicks = 0;
-  let naturalOutliersPruned = 0;
-  let naturalCircuitHalts = 0;
-  let maxJumpBps = 0;
-  let lastAccepted = null;
-
-  // Adversarial single-venue +15% spoof stress test across all 3-venue ticks
-  let spoofTests = 0;
-  let spoof3FeedPrunedHealthy = 0;
-  let spoof3FeedHalted = 0;
-  let spoof2FeedHalted = 0;
-
-  let firstTs = null;
-  let lastTs = null;
-
-  for (const ts of allTs) {
-    const prices = [];
-    if (kraken.has(ts)) prices.push(kraken.get(ts));
-    if (coinbase.has(ts)) prices.push(coinbase.get(ts));
-    if (bitstamp.has(ts)) prices.push(bitstamp.get(ts));
-    if (prices.length < 2) continue;
-
-    if (firstTs === null) firstTs = ts;
-    lastTs = ts;
-    alignedTicks++;
-    if (prices.length === 3) threeVenueTicks++;
-    else twoVenueTicks++;
-
-    const res = evaluateGuard(prices, lastAccepted);
-    spreads.push(res.spreadBps);
-    if (res.prunedCount > 0) naturalOutliersPruned++;
-    if (!res.healthy) naturalCircuitHalts++;
-    if (res.jumpBps && res.jumpBps > maxJumpBps) maxJumpBps = res.jumpBps;
-    if (res.healthy) lastAccepted = res.median;
-
-    if (prices.length === 3) {
-      spoofTests++;
-      const spoofed3 = [prices[0], prices[1], (prices[2] * 115n) / 100n];
-      const s3 = evaluateGuard(spoofed3, null);
-      if (s3.healthy && s3.prunedCount >= 1) spoof3FeedPrunedHealthy++;
-      else if (!s3.healthy) spoof3FeedHalted++;
-
-      const spoofed2 = [prices[0], (prices[1] * 115n) / 100n];
-      const s2 = evaluateGuard(spoofed2, null);
-      if (!s2.healthy && s2.errorCode === 5) spoof2FeedHalted++;
+    const snap = evaluateGuard(feeds, tick.ledgerTs, lastAccepted);
+    if (kind) {
+      const pruned = snap.pruned.length > 0;
+      if (snap.healthy && pruned) stats[`${kind}PrunedHealthy`]++;
+      else if (snap.healthy) stats[`${kind}PassedUnpruned`]++;
+      else stats[`${kind}Halted`]++;
     }
+    if (snap.healthy) lastAccepted = { price8: snap.medianPrice8, ts: tick.ledgerTs };
   }
+  return stats;
+}
 
-  const sortedSpreads = [...spreads].sort((a, b) => a - b);
-
-  return {
-    asset,
-    windowStartUtc: firstTs ? new Date(firstTs * 1000).toISOString() : null,
-    windowEndUtc: lastTs ? new Date(lastTs * 1000).toISOString() : null,
-    venueCandleCounts: {
-      kraken: kraken.size,
-      coinbase: coinbase.size,
-      bitstamp: bitstamp.size,
-    },
-    alignedTicks,
-    threeVenueTicks,
-    twoVenueTicks,
-    spreadDistributionBps: {
-      median: percentile(sortedSpreads, 50),
-      p95: percentile(sortedSpreads, 95),
-      p99: percentile(sortedSpreads, 99),
-      max: sortedSpreads.length > 0 ? sortedSpreads[sortedSpreads.length - 1] : 0,
-    },
-    maxJumpBps,
-    naturalOutliersPruned,
-    naturalCircuitHalts,
-    adversarialSpoofPlus15Pct: {
-      ticksTested: spoofTests,
-      threeFeedPrunedAndHealthy: spoof3FeedPrunedHealthy,
-      threeFeedCircuitHalted: spoof3FeedHalted,
-      twoFeedError5Halted: spoof2FeedHalted,
-    },
-  };
+// Deterministic fault suite at 60s cadence on real base prices — exercises
+// jump (#6), stale/quorum (#4), 2-feed spread (#5) paths that hourly
+// cadence cannot arm. Outcomes are measured, expectations recorded.
+function runFaultSuite(asset, healthyMedians) {
+  const bases = healthyMedians.filter((_, i) => i % 72 === 0).slice(0, 10);
+  const T = 1_800_000_000; // fixed synthetic ledger time
+  const shift = (p, bps) => p + (p * BigInt(bps)) / 10000n;
+  const scenarios = [
+    { name: "flash-divergence-all-venues +1500bps (jump)", expected: "halt #6",
+      make: (p) => ({ feeds: ["kraken", "coinbase", "bitstamp"].map((v) => ({ venue: v, price8: shift(p, 1500), ts: T })),
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "flash-divergence-all-venues -1500bps (jump)", expected: "halt #6",
+      make: (p) => ({ feeds: ["kraken", "coinbase", "bitstamp"].map((v) => ({ venue: v, price8: shift(p, -1500), ts: T })),
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "single-venue spoof +800bps (prune)", expected: "healthy, 1 pruned",
+      make: (p) => ({ feeds: [{ venue: "kraken", price8: shift(p, 800), ts: T },
+                              { venue: "coinbase", price8: p, ts: T },
+                              { venue: "bitstamp", price8: p, ts: T }],
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "two-venue collusion +800bps (within jump cap)", expected: "measured (see note)",
+      make: (p) => ({ feeds: [{ venue: "kraken", price8: shift(p, 800), ts: T },
+                              { venue: "coinbase", price8: shift(p, 800), ts: T },
+                              { venue: "bitstamp", price8: p, ts: T }],
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "two-venue collusion +1500bps (jump cap)", expected: "halt #6",
+      make: (p) => ({ feeds: [{ venue: "kraken", price8: shift(p, 1500), ts: T },
+                              { venue: "coinbase", price8: shift(p, 1500), ts: T },
+                              { venue: "bitstamp", price8: p, ts: T }],
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "one venue stale 3600s, two fresh", expected: "healthy (quorum 2/3)",
+      make: (p) => ({ feeds: [{ venue: "kraken", price8: p, ts: T - 3600 },
+                              { venue: "coinbase", price8: p, ts: T },
+                              { venue: "bitstamp", price8: p, ts: T }],
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "two venues stale 3600s (quorum break)", expected: "halt #4",
+      make: (p) => ({ feeds: [{ venue: "kraken", price8: p, ts: T - 3600 },
+                              { venue: "coinbase", price8: p, ts: T - 3600 },
+                              { venue: "bitstamp", price8: p, ts: T }],
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "one venue future-skew +3600s, two fresh", expected: "healthy (skewed feed not fresh)",
+      make: (p) => ({ feeds: [{ venue: "kraken", price8: p, ts: T + 3600 },
+                              { venue: "coinbase", price8: p, ts: T },
+                              { venue: "bitstamp", price8: p, ts: T }],
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "two-feed spread blowout +/-300bps (no pruning at 2 feeds)", expected: "halt #5",
+      make: (p) => ({ feeds: [{ venue: "kraken", price8: shift(p, 300), ts: T },
+                              { venue: "coinbase", price8: shift(p, -300), ts: T }],
+                      last: { price8: p, ts: T - 60 } }) },
+    { name: "staleness boundary: age exactly 900s fresh, 901s stale (2 feeds)",
+      expected: "900s healthy / 901s halt #4",
+      make: (p) => ({ feeds: [{ venue: "kraken", price8: p, ts: T - 900 },
+                              { venue: "coinbase", price8: p, ts: T - 900 }],
+                      last: { price8: p, ts: T - 60 },
+                      extra: () => evaluateGuard(
+                        [{ venue: "kraken", price8: p, ts: T - 901 },
+                         { venue: "coinbase", price8: p, ts: T - 901 }], T, { price8: p, ts: T - 60 }) }) },
+  ];
+  return scenarios.map((sc) => {
+    const outcomes = {};
+    for (const base of bases) {
+      const { feeds, last, extra } = sc.make(base.medianPrice8);
+      const snap = evaluateGuard(feeds, T, last);
+      let key = snap.healthy
+        ? `healthy(pruned=${snap.pruned.length},fresh=${snap.freshCount})`
+        : `halt#${snap.errorCode}`;
+      if (extra) {
+        const s2 = extra();
+        key += ` | 901s:${s2.healthy ? "healthy" : `halt#${s2.errorCode}`}`;
+      }
+      outcomes[key] = (outcomes[key] ?? 0) + 1;
+    }
+    return { asset, scenario: sc.name, expected: sc.expected, basesUsed: bases.length, outcomes };
+  });
 }
 
 async function main() {
-  const nowSec = floorHour(Math.floor(Date.now() / 1000));
-  const startSec = nowSec - DAYS * 24 * HOUR_SECS;
-
-  console.log(
-    `[replay] Replaying ${DAYS}d hourly spot candles (${new Date(startSec * 1000).toISOString()} -> ${new Date(nowSec * 1000).toISOString()}) across Kraken, Coinbase, Bitstamp…`
-  );
-
-  const assets = [];
-  for (const asset of ASSETS) {
-    const summary = await replayAsset(asset, startSec, nowSec);
-    assets.push(summary);
-    console.log(
-      `[${asset}] aligned=${summary.alignedTicks} (3-venue=${summary.threeVenueTicks}) | spread med/p95/p99/max=${summary.spreadDistributionBps.median}/${summary.spreadDistributionBps.p95}/${summary.spreadDistributionBps.p99}/${summary.spreadDistributionBps.max} bps | maxJump=${summary.maxJumpBps} bps | naturalPruned=${summary.naturalOutliersPruned} halts=${summary.naturalCircuitHalts} | +15% spoof: 3-feed pruned=${summary.adversarialSpoofPlus15Pct.threeFeedPrunedAndHealthy}/${summary.adversarialSpoofPlus15Pct.ticksTested}, 2-feed halted#5=${summary.adversarialSpoofPlus15Pct.twoFeedError5Halted}/${summary.adversarialSpoofPlus15Pct.ticksTested}`
-    );
-  }
-
-  const totalAlignedTicks = assets.reduce((acc, a) => acc + a.alignedTicks, 0);
-  const totalThreeVenueTicks = assets.reduce((acc, a) => acc + a.threeVenueTicks, 0);
-  const totalNaturalOutliersPruned = assets.reduce((acc, a) => acc + a.naturalOutliersPruned, 0);
-  const totalNaturalCircuitHalts = assets.reduce((acc, a) => acc + a.naturalCircuitHalts, 0);
-  const totalSpoofTicks = assets.reduce((acc, a) => acc + a.adversarialSpoofPlus15Pct.ticksTested, 0);
-  const totalSpoof3Pruned = assets.reduce(
-    (acc, a) => acc + a.adversarialSpoofPlus15Pct.threeFeedPrunedAndHealthy,
-    0
-  );
-  const totalSpoof2Halted = assets.reduce(
-    (acc, a) => acc + a.adversarialSpoofPlus15Pct.twoFeedError5Halted,
-    0
-  );
-
-  if (totalAlignedTicks === 0) {
-    throw new Error("Zero aligned multi-venue ticks retrieved — refusing to emit empty report");
-  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const endSec = Math.floor(nowSec / BUCKET_SECS) * BUCKET_SECS; // last complete hour boundary
+  const startSec = endSec - DAYS * 86400;
+  const iso = (s) => new Date(s * 1000).toISOString();
+  console.log(`[replay] window ${iso(startSec)} .. ${iso(endSec)} (${DAYS}d, hourly, ${DAYS * 24} buckets/asset)`);
 
   const report = {
-    schemaVersion: 1,
-    generatedAtUtc: new Date().toISOString(),
-    reproduceCommand: "node scripts/replay-historical-30d.mjs",
-    windowDays: DAYS,
-    candleIntervalSecs: HOUR_SECS,
-    venues: ["Kraken", "Coinbase", "Bitstamp"],
-    guardPolicy: {
-      minQuorum: MIN_QUORUM,
-      maxDeviationBps: MAX_DEVIATION_BPS,
-      maxJumpBps: MAX_JUMP_BPS,
-      targetDecimals: 8,
-    },
-    totals: {
-      alignedTicks: totalAlignedTicks,
-      threeVenueTicks: totalThreeVenueTicks,
-      naturalOutliersPruned: totalNaturalOutliersPruned,
-      naturalCircuitHalts: totalNaturalCircuitHalts,
-      adversarialSpoofTicksTested: totalSpoofTicks,
-      adversarialSpoof3FeedPrunedHealthy: totalSpoof3Pruned,
-      adversarialSpoof2FeedHaltedError5: totalSpoof2Halted,
-    },
-    assets,
+    mandate: "BM-2612-001 Slice B",
+    generatedAt: new Date().toISOString(),
+    reproduce: "node scripts/replay-historical-30d.mjs",
+    logicSource: "contracts/oracle-guard/src/lib.rs evaluate() @ 23f9e1d (V2 in-repo; Slice A V3 not yet landed) + deployments/testnet.json oracleGuard config",
+    guardConfig: { ...GUARD },
+    window: { startUtc: iso(startSec), endUtc: iso(endSec), days: DAYS, bucketSecs: BUCKET_SECS, bucketsPerAsset: DAYS * 24 },
+    candleConvention: "feed reading = candle close @ bucketStart+3600; guard evaluated at bucketStart+3600; missing candle carries last close forward so age grows past 900s staleness",
+    injectionSeed: SEED,
+    assets: {},
+    totals: {},
+    notes: [],
   };
 
-  const outPaths = [
-    path.join(ROOT, "evidence/replay-report.json"),
-    path.join(ROOT, "web/src/data/replay-report.json"),
-  ];
-  for (const outPath of outPaths) {
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n");
-    console.log(`[wrote] ${path.relative(ROOT, outPath)}`);
+  const rng = mulberry32(SEED);
+  const agg = { ticksEvaluated: 0, healthyTicks: 0, haltedTicks: 0, ticksWithPruning: 0, prunedFeedCount: 0,
+    haltedByError: { "4": 0, "5": 0, "6": 0 }, rawSpreadsBps: [], effectiveSpreadsBps: [] };
+  const faultSuiteAll = [];
+
+  for (const asset of ASSETS) {
+    const attempts = [];
+    const venueCandles = [];
+    for (const primary of PRIMARY) {
+      try {
+        const candles = await primary.fetch(asset, startSec, endSec);
+        const inWindow = new Map([...candles].filter(([b]) => b >= startSec && b < endSec));
+        attempts.push({ venue: primary.venue, quote: primary.quote, ok: true, candlesReturned: candles.size, candlesInWindow: inWindow.size });
+        venueCandles.push({ venue: primary.venue, quote: primary.quote, candles: inWindow });
+        console.log(`[replay] ${asset} ${primary.venue}: ${inWindow.size} candles in window`);
+      } catch (err) {
+        attempts.push({ venue: primary.venue, quote: primary.quote, ok: false, error: String(err?.message ?? err) });
+        console.error(`[replay] ${asset} ${primary.venue} FAILED: ${err?.message ?? err}`);
+      }
+    }
+    // Fallback only to restore 3-venue cross-check if a primary failed.
+    for (const fb of FALLBACKS) {
+      if (venueCandles.length >= 3) break;
+      try {
+        const candles = await fb.fetch(asset, startSec, endSec);
+        const inWindow = new Map([...candles].filter(([b]) => b >= startSec && b < endSec));
+        attempts.push({ venue: fb.venue, quote: fb.quote, ok: true, fallback: true, candlesReturned: candles.size, candlesInWindow: inWindow.size });
+        venueCandles.push({ venue: fb.venue, quote: fb.quote, candles: inWindow });
+        console.log(`[replay] ${asset} fallback ${fb.venue}: ${inWindow.size} candles in window`);
+      } catch (err) {
+        attempts.push({ venue: fb.venue, quote: fb.quote, ok: false, fallback: true, error: String(err?.message ?? err) });
+        console.error(`[replay] ${asset} fallback ${fb.venue} FAILED: ${err?.message ?? err}`);
+      }
+    }
+    if (venueCandles.length < 2) {
+      throw new Error(`${asset}: fewer than 2 venues available (${venueCandles.length}); cannot replay quorum logic honestly`);
+    }
+
+    const ticks = buildTicks(venueCandles, startSec, endSec);
+    const clean = runReplay(ticks);
+    const injected = runInjectedReplay(ticks, rng);
+    const faultSuite = runFaultSuite(asset, clean.healthyMedians);
+    faultSuiteAll.push(...faultSuite);
+
+    const coverage = {};
+    for (const { venue, quote, candles } of venueCandles) {
+      const buckets = [...candles.keys()].sort((a, b) => a - b);
+      coverage[venue] = {
+        quote, candlesInWindow: candles.size, expectedBuckets: DAYS * 24,
+        missingBuckets: DAYS * 24 - candles.size,
+        firstBucketUtc: buckets.length ? iso(buckets[0]) : null,
+        lastBucketUtc: buckets.length ? iso(buckets[buckets.length - 1]) : null,
+      };
+    }
+    report.assets[asset] = {
+      venueAttempts: attempts,
+      venuesUsed: venueCandles.map((v) => v.venue),
+      coverage,
+      cleanReplay: {
+        ticksEvaluated: clean.ticksEvaluated,
+        healthyTicks: clean.healthyTicks,
+        haltedTicks: clean.haltedTicks,
+        haltedByError: clean.haltedByError,
+        ticksWithPruning: clean.ticksWithPruning,
+        prunedFeedCount: clean.prunedFeedCount,
+        anomalyTicks: clean.ticksWithPruning + clean.haltedTicks,
+        rawSpreadBps: distribution(clean.rawSpreadsBps),
+        effectiveSpreadBps: distribution(clean.effectiveSpreadsBps),
+      },
+      injectedReplay: injected,
+    };
+    agg.ticksEvaluated += clean.ticksEvaluated;
+    agg.healthyTicks += clean.healthyTicks;
+    agg.haltedTicks += clean.haltedTicks;
+    agg.ticksWithPruning += clean.ticksWithPruning;
+    agg.prunedFeedCount += clean.prunedFeedCount;
+    for (const k of Object.keys(agg.haltedByError)) agg.haltedByError[k] += clean.haltedByError[k] ?? 0;
+    agg.rawSpreadsBps.push(...clean.rawSpreadsBps);
+    agg.effectiveSpreadsBps.push(...clean.effectiveSpreadsBps);
+    console.log(`[replay] ${asset}: healthy=${clean.healthyTicks}/${clean.ticksEvaluated} halted=${clean.haltedTicks} prunedTicks=${clean.ticksWithPruning} rawSpread median/p95/p99/max=${JSON.stringify(distribution(clean.rawSpreadsBps))}`);
+    console.log(`[replay] ${asset} injected: ${JSON.stringify(injected)}`);
   }
+
+  report.totals = {
+    ticksEvaluated: agg.ticksEvaluated,
+    healthyTicks: agg.healthyTicks,
+    haltedTicks: agg.haltedTicks,
+    haltedByError: agg.haltedByError,
+    ticksWithPruning: agg.ticksWithPruning,
+    prunedFeedCount: agg.prunedFeedCount,
+    anomalyTicks: agg.ticksWithPruning + agg.haltedTicks,
+    rawSpreadBps: distribution(agg.rawSpreadsBps),
+    effectiveSpreadBps: distribution(agg.effectiveSpreadsBps),
+  };
+  report.faultSuite = faultSuiteAll;
+  report.notes = [
+    "Hourly cadence: jump guard (#6) cannot arm in the main replay because last-accepted is 3600s old, outside the 900s staleness window (lib.rs evaluate jump block) — by contract design, measured not assumed. Jump paths are exercised in faultSuite at 60s cadence on real base prices.",
+    "Two-venue collusion within the 1000bps jump cap: the honest feed is pruned as the outlier and the colluded median passes (see faultSuite) — inherent to 2-of-3 median+pruning; the jump cap bounds a single-step move to <=1000bps per accepted tick.",
+    "Prices are venue candle closes normalized to 8 decimals (TARGET_DECIMALS); Coinbase returns JSON numbers, parsed via String(number) then exact decimal-string conversion.",
+    "No paid API key used; all endpoints are public. Venue coverage shortfalls, if any, are reported per asset under coverage.missingBuckets — figures are as measured, not padded to 30 days.",
+  ];
+
+  fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
+  fs.writeFileSync(OUT_PATH, JSON.stringify(report, null, 2) + "\n");
+  console.log(`[replay] wrote ${path.relative(ROOT, OUT_PATH)}`);
+  console.log(`[replay] totals: ${JSON.stringify(report.totals)}`);
 }
 
-main().catch((err) => {
-  console.error("[FATAL]", err);
-  process.exit(1);
-});
+const isDirectRun = Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) {
+  main().catch((err) => { console.error(`[replay] FATAL: ${err?.message ?? err}`); process.exit(1); });
+}

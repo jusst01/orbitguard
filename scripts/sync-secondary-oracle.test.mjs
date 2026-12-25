@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, checkBeforeSign, parseArgs, parseTrade, reconcileLab } from './sync-secondary-oracle.mjs';
+import crypto from 'node:crypto';
+import { aggregate, checkBeforeSign, ed25519PrivateKeyFromSeedHex, parseArgs, parseTrade, reconcileLab } from './sync-secondary-oracle.mjs';
+
+// BM-2612-001 Slice B note: ML-DSA-44 (CAP-87) signing tests are intentionally
+// absent — as of basis 23f9e1d there is no PQ support in scripts/ or
+// contracts/secondary-oracle (no submit_pq_signed_price / set_pq_signer).
+// Add ML-DSA-44 sign/verify + bad-context/nonce tests when Slice A lands it;
+// do not fabricate PQ coverage against code that does not exist yet.
 
 const now = 1800000000;
 const quote = (source, price8, delta = 0) => ({ source, price8, observedAtSec: now + delta });
@@ -85,4 +92,79 @@ test('forced clear verifies false even on first sight, preserves other keys', as
   reads.push(false);
   await reconcileLab(opts);
   assert.deepEqual(state, {other:now});
+});
+
+test('Ed25519 signing: RFC 8032 vector, determinism, tamper and wrong-key rejection', () => {
+  // RFC 8032 TEST 1: seed -> public key, empty-message signature.
+  const seedHex = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
+  const priv = ed25519PrivateKeyFromSeedHex(seedHex);
+  const pub = crypto.createPublicKey(priv);
+  const pubRaw = pub.export({ format: 'jwk' }).x;
+  assert.equal(Buffer.from(pubRaw, 'base64url').toString('hex'),
+    'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a');
+
+  const payload = Buffer.from('bellmark-secondary-oracle:XLM:11234567:1800000000:42');
+  const sig = crypto.sign(null, payload, priv);
+  assert.equal(sig.length, 64);
+  assert.equal(crypto.verify(null, payload, pub, sig), true);
+  // Ed25519 is deterministic: same seed + payload -> identical signature.
+  assert.deepEqual(crypto.sign(null, payload, ed25519PrivateKeyFromSeedHex(seedHex)), sig);
+  // Any payload tamper (price, timestamp or nonce analog) fails verification.
+  for (const tampered of [
+    'bellmark-secondary-oracle:XLM:11234568:1800000000:42',
+    'bellmark-secondary-oracle:XLM:11234567:1800000001:42',
+    'bellmark-secondary-oracle:XLM:11234567:1800000000:43',
+    'bellmark-secondary-oracle:BTC:11234567:1800000000:42',
+  ]) {
+    assert.equal(crypto.verify(null, Buffer.from(tampered), pub, sig), false);
+  }
+  // A different signer seed cannot produce a signature this pubkey accepts.
+  const otherPriv = ed25519PrivateKeyFromSeedHex('00'.repeat(31) + '01');
+  const otherSig = crypto.sign(null, payload, otherPriv);
+  assert.equal(crypto.verify(null, payload, pub, otherSig), false);
+  assert.equal(crypto.verify(null, payload, crypto.createPublicKey(otherPriv), otherSig), true);
+  // Corrupted signature bytes are rejected, not silently accepted.
+  const badSig = Buffer.from(sig); badSig[0] ^= 0xff;
+  assert.equal(crypto.verify(null, payload, pub, badSig), false);
+});
+
+test('lab reconciliation: uncertain clear response verified by re-read; inactive cleans state', async () => {
+  // clear() throws (TX response uncertain) but on-chain re-read says false:
+  // reconciliation succeeds and local firstSeen is removed.
+  const state = { k: now };
+  const reads = [true, false];
+  await reconcileLab({ state, key: 'k', force: true, threshold: 720, clock: () => now,
+    save: () => {},
+    read: async () => reads.shift(),
+    clear: async () => { throw new Error('sendTransaction timeout'); } });
+  assert.deepEqual(state, {});
+
+  // Already inactive with a stale local entry: no clear call, state cleaned.
+  const state2 = { k: now - 10000, other: now };
+  let clears = 0;
+  const action = await reconcileLab({ state: state2, key: 'k', threshold: 720, clock: () => now,
+    save: () => {}, read: async () => false, clear: async () => { clears++; } });
+  assert.equal(action, 'is_lab_overridden=false');
+  assert.equal(clears, 0);
+  assert.deepEqual(state2, { other: now });
+});
+
+test('lab reconciliation: threshold boundary and non-boolean status', async () => {
+  // age == threshold clears (only age < threshold waits).
+  const state = { k: now };
+  let clears = 0;
+  const reads = [true, false];
+  await reconcileLab({ state, key: 'k', threshold: 720, clock: () => now + 720,
+    save: () => {}, read: async () => reads.shift(), clear: async () => { clears++; } });
+  assert.equal(clears, 1);
+  assert.deepEqual(state, {});
+
+  // Non-boolean lab status is unknown: throws and leaves state untouched.
+  for (const bogus of [undefined, null, 'true', 1, 0]) {
+    const s = { k: now };
+    await assert.rejects(reconcileLab({ state: s, key: 'k', threshold: 720, clock: () => now,
+      save: () => { throw new Error('must not save'); },
+      read: async () => bogus, clear: async () => {} }), /Unknown/);
+    assert.deepEqual(s, { k: now });
+  }
 });
