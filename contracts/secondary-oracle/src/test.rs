@@ -2,7 +2,7 @@
 
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
-use soroban_sdk::{testutils::Address as _, Env, Symbol};
+use soroban_sdk::{testutils::{Address as _, Ledger as _}, Env, Symbol};
 
 fn test_signing_key() -> SigningKey {
     SigningKey::from_bytes(&[7u8; 32])
@@ -32,6 +32,7 @@ fn setup_oracle(
 #[test]
 fn accepts_valid_ed25519_signed_price_and_serves_sep40() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, key) = setup_oracle(&env, true);
 
@@ -65,6 +66,7 @@ fn accepts_valid_ed25519_signed_price_and_serves_sep40() {
 #[test]
 fn rejects_tampered_ed25519_signature() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, key) = setup_oracle(&env, true);
 
@@ -86,6 +88,7 @@ fn rejects_tampered_ed25519_signature() {
 #[test]
 fn rejects_replayed_or_non_increasing_nonce() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, key) = setup_oracle(&env, true);
 
@@ -109,6 +112,7 @@ fn rejects_replayed_or_non_increasing_nonce() {
 #[test]
 fn rejects_non_positive_price() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, key) = setup_oracle(&env, true);
 
@@ -124,6 +128,7 @@ fn rejects_non_positive_price() {
 #[test]
 fn lab_override_takes_precedence_and_clears_back_to_signed_price() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, key) = setup_oracle(&env, true);
 
@@ -162,6 +167,7 @@ fn lab_override_takes_precedence_and_clears_back_to_signed_price() {
 #[test]
 fn disable_lab_mode_permanently_blocks_overrides() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, _key) = setup_oracle(&env, true);
 
@@ -178,6 +184,7 @@ fn disable_lab_mode_permanently_blocks_overrides() {
 #[test]
 fn rejects_unsupported_asset_in_set_lab_override_preventing_dos() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, _key) = setup_oracle(&env, true);
 
@@ -192,6 +199,7 @@ fn rejects_unsupported_asset_in_set_lab_override_preventing_dos() {
 #[test]
 fn admin_can_rotate_signer_key() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, old_key) = setup_oracle(&env, true);
 
@@ -234,6 +242,7 @@ fn pq_sign(env: &Env, payload: &Bytes, context: &[u8]) -> (BytesN<1312>, BytesN<
 #[test]
 fn accepts_valid_ml_dsa_44_pq_signed_price_and_rejects_bad_context_and_replay() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, _key) = setup_oracle(&env, true);
     let xlm = Symbol::new(&env, "XLM");
@@ -264,6 +273,7 @@ fn accepts_valid_ml_dsa_44_pq_signed_price_and_rejects_bad_context_and_replay() 
 #[test]
 fn historical_price_floor_lookup_and_ring_buffer() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, key) = setup_oracle(&env, true);
     let xlm = Symbol::new(&env, "XLM");
@@ -281,6 +291,7 @@ fn historical_price_floor_lookup_and_ring_buffer() {
 #[test]
 fn disable_lab_mode_deletes_all_overrides_and_lastprice_gates_lab_mode() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, key) = setup_oracle(&env, true);
     let xlm = Symbol::new(&env, "XLM");
@@ -307,6 +318,7 @@ fn disable_lab_mode_deletes_all_overrides_and_lastprice_gates_lab_mode() {
 #[test]
 fn rejects_non_monotonic_timestamp() {
     let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
     env.mock_all_auths();
     let (client, _admin, key) = setup_oracle(&env, true);
     let xlm = Symbol::new(&env, "XLM");
@@ -323,4 +335,40 @@ fn rejects_non_monotonic_timestamp() {
         );
     }
     assert_eq!(client.nonce(&xlm), 1);
+}
+
+#[test]
+fn rejects_far_future_timestamp_low2() {
+    let env = Env::default();
+    env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
+    env.mock_all_auths();
+    let (client, _admin, key) = setup_oracle(&env, true);
+    let xlm = Symbol::new(&env, "XLM");
+    let ts = 1_797_494_300u64 + 3_600; // 1h ahead, beyond 60s skew
+    let payload = client.get_signing_payload(&xlm, &11_800_000, &ts, &1);
+    let sig = sign_payload(&env, &key, &payload);
+    assert_eq!(
+        client.try_submit_signed_price(&xlm, &11_800_000, &ts, &1, &sig),
+        Err(Ok(OracleError::InvalidPrice))
+    );
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(2000))]
+    #[test]
+    fn proptest_future_timestamp_always_rejected(skew in 61u64..10_000_000u64, price in 1i128..1_000_000_000i128) {
+        // LOW-2 invariant across arbitrary future skews
+        let env = Env::default();
+        env.ledger().with_mut(|li| li.timestamp = 1_797_494_300);
+        env.mock_all_auths();
+        let (client, _admin, key) = setup_oracle(&env, true);
+        let xlm = Symbol::new(&env, "XLM");
+        let ts = 1_797_494_300u64 + skew;
+        let payload = client.get_signing_payload(&xlm, &price, &ts, &1);
+        let sig = sign_payload(&env, &key, &payload);
+        proptest::prop_assert_eq!(
+            client.try_submit_signed_price(&xlm, &price, &ts, &1, &sig),
+            Err(Ok(OracleError::InvalidPrice))
+        );
+    }
 }

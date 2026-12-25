@@ -200,6 +200,11 @@ impl SecondaryOracleContract {
         if price <= 0 || timestamp == 0 {
             return Err(OracleError::InvalidPrice);
         }
+        // LOW-2: reject far-future timestamps so a compromised relayer key
+        // cannot permanently block updates via monotonicity (FIX-1).
+        if timestamp > env.ledger().timestamp().saturating_add(60) {
+            return Err(OracleError::InvalidPrice);
+        }
         let last_nonce: u64 = env
             .storage()
             .persistent()

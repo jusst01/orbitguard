@@ -126,7 +126,7 @@ fn setup_market_env(
 
     let market_id = env.register(PredictionMarketContract, ());
     let market = PredictionMarketContractClient::new(env, &market_id);
-    market.init(&admin, &guard_id, &token_id, &900u64);
+    market.init(&admin, &guard_id, &token_id, &admin, &50u32, &25u32, &900u64);
 
     let alice = Address::generate(env);
     let bob = Address::generate(env);
@@ -147,7 +147,7 @@ fn full_binary_options_lifecycle_parimutuel_payout() {
     guard.set_state(&xlm, &11_800_000, &true, &0);
 
     // Market: Will XLM >= $0.12000000 at expiry?
-    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true, &token.address);
     assert_eq!(id, 1);
     assert_eq!(pm.market_count(), 1);
 
@@ -162,14 +162,18 @@ fn full_binary_options_lifecycle_parimutuel_payout() {
     env.ledger().with_mut(|li| li.timestamp = now + 120);
     guard.set_state(&xlm, &12_500_000, &true, &0);
 
-    let settled = pm.settle(&id);
+    let settled = pm.settle(&bob, &id);
     assert_eq!(settled.status, MarketStatus::SettledYes);
     assert_eq!(settled.settlement_price, 12_500_000);
 
-    // Alice wins full 400 XLM pool (0% fee)
+    // V3.1: 50 bps fee on 400 XLM = 2 XLM (1 keeper bounty to Bob, 1 treasury)
+    assert_eq!(settled.keeper_bounty_paid, 10_000_000);
+    assert_eq!(settled.treasury_fee_paid, 10_000_000);
+    assert_eq!(settled.distributable_pool, 3_980_000_000);
+    assert_eq!(token.balance(&bob), 7_010_000_000);
     let payout = pm.claim(&alice, &id);
-    assert_eq!(payout, 4_000_000_000);
-    assert_eq!(token.balance(&alice), 13_000_000_000);
+    assert_eq!(payout, 3_980_000_000);
+    assert_eq!(token.balance(&alice), 12_980_000_000);
 
     // Double claim rejected
     assert_eq!(pm.try_claim(&alice, &id), Err(Ok(MarketError::AlreadyClaimed)));
@@ -182,11 +186,11 @@ fn rejects_bet_at_or_after_lock_time_preventing_frontrunning() {
     let env = Env::default();
     env.mock_all_auths();
     let now = 1_797_494_200u64;
-    let (pm, guard, _token, _mint, alice, _bob) = setup_market_env(&env, now);
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
 
     let btc = Symbol::new(&env, "BTC");
     guard.set_state(&btc, &4_522_424_587_396, &true, &0);
-    let id = pm.create_market(&alice, &btc, &4_600_000_000_000, &(now + 60), &(now + 120), &true);
+    let id = pm.create_market(&alice, &btc, &4_600_000_000_000, &(now + 60), &(now + 120), &true, &token.address);
 
     // CAP-0088 exact boundary: ledger_ts == lock_time must block new bets
     env.ledger().with_mut(|li| li.timestamp = now + 60);
@@ -199,11 +203,11 @@ fn oracle_attack_blocks_betting_and_settlement_with_typed_error() {
     let env = Env::default();
     env.mock_all_auths();
     let now = 1_797_494_200u64;
-    let (pm, guard, _token, _mint, alice, bob) = setup_market_env(&env, now);
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
 
     let xlm = Symbol::new(&env, "XLM");
     guard.set_state(&xlm, &11_800_000, &true, &0);
-    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true, &token.address);
     pm.place_bet(&alice, &id, &Side::Yes, &1_000_000_000);
 
     // Oracle deviation attack starts mid-market -> new bets must be blocked
@@ -220,16 +224,16 @@ fn oracle_attack_blocks_betting_and_settlement_with_typed_error() {
     // At expiry, oracle deviation attack strikes again -> settle MUST REVERT with OracleDeviationExceeded!
     env.ledger().with_mut(|li| li.timestamp = now + 120);
     guard.set_state(&xlm, &13_600_000, &false, &(GuardError::OracleDeviationExceeded as u32));
-    assert_eq!(pm.try_settle(&id), Err(Ok(MarketError::OracleDeviationExceeded)));
+    assert_eq!(pm.try_settle(&bob, &id), Err(Ok(MarketError::OracleDeviationExceeded)));
     assert_eq!(pm.get_market(&id).status, MarketStatus::Open);
 
     // Stale feed attack -> settle MUST REVERT with OracleInsufficientFeeds!
     guard.set_state(&xlm, &0, &false, &(GuardError::InsufficientFreshFeeds as u32));
-    assert_eq!(pm.try_settle(&id), Err(Ok(MarketError::OracleInsufficientFeeds)));
+    assert_eq!(pm.try_settle(&bob, &id), Err(Ok(MarketError::OracleInsufficientFeeds)));
 
     // Consensus restored -> settle succeeds cleanly
     guard.set_state(&xlm, &11_500_000, &true, &0);
-    let settled = pm.settle(&id);
+    let settled = pm.settle(&bob, &id);
     assert_eq!(settled.status, MarketStatus::SettledNo);
 }
 
@@ -242,7 +246,7 @@ fn emergency_refund_escape_hatch_unlocks_funds_if_oracle_stays_dead() {
 
     let eth = Symbol::new(&env, "ETH");
     guard.set_state(&eth, &140_000_000_000, &true, &0);
-    let id = pm.create_market(&alice, &eth, &145_000_000_000, &(now + 60), &(now + 120), &true);
+    let id = pm.create_market(&alice, &eth, &145_000_000_000, &(now + 60), &(now + 120), &true, &token.address);
     pm.place_bet(&alice, &id, &Side::Yes, &2_000_000_000);
     pm.place_bet(&bob, &id, &Side::No, &3_000_000_000);
 
@@ -273,17 +277,17 @@ fn one_sided_pool_refunds_principal_cleanly_without_division_by_zero() {
     let env = Env::default();
     env.mock_all_auths();
     let now = 1_797_494_200u64;
-    let (pm, guard, token, _mint, alice, _bob) = setup_market_env(&env, now);
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
 
     let xlm = Symbol::new(&env, "XLM");
     guard.set_state(&xlm, &11_800_000, &true, &0);
-    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true, &token.address);
     // Only Alice bets YES; NO pool is 0
     pm.place_bet(&alice, &id, &Side::Yes, &1_500_000_000);
 
     env.ledger().with_mut(|li| li.timestamp = now + 120);
     guard.set_state(&xlm, &12_500_000, &true, &0);
-    let settled = pm.settle(&id);
+    let settled = pm.settle(&bob, &id);
     assert_eq!(settled.status, MarketStatus::Refunded);
 
     assert_eq!(pm.claim(&alice, &id), 1_500_000_000);
@@ -295,13 +299,13 @@ fn list_recent_markets_returns_latest_first() {
     let env = Env::default();
     env.mock_all_auths();
     let now = 1_797_494_200u64;
-    let (pm, guard, _token, _mint, alice, _bob) = setup_market_env(&env, now);
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
 
     let xlm = Symbol::new(&env, "XLM");
     guard.set_state(&xlm, &11_800_000, &true, &0);
-    pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
-    pm.create_market(&alice, &xlm, &13_000_000, &(now + 60), &(now + 120), &true);
-    pm.create_market(&alice, &xlm, &14_000_000, &(now + 60), &(now + 120), &false);
+    pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true, &token.address);
+    pm.create_market(&alice, &xlm, &13_000_000, &(now + 60), &(now + 120), &true, &token.address);
+    pm.create_market(&alice, &xlm, &14_000_000, &(now + 60), &(now + 120), &false, &token.address);
 
     let recent = pm.list_recent_markets(&2);
     assert_eq!(recent.len(), 2);
@@ -315,11 +319,11 @@ fn rejects_emergency_refund_when_oracle_is_healthy() {
     let env = Env::default();
     env.mock_all_auths();
     let now = 1_797_494_200u64;
-    let (pm, guard, _token, _mint, alice, bob) = setup_market_env(&env, now);
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
 
     let xlm = Symbol::new(&env, "XLM");
     guard.set_state(&xlm, &11_800_000, &true, &0);
-    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true, &token.address);
     pm.place_bet(&alice, &id, &Side::Yes, &100_000_000);
     pm.place_bet(&bob, &id, &Side::No, &100_000_000);
 
@@ -338,11 +342,11 @@ fn rejects_dust_bet_below_minimum_stake() {
     let env = Env::default();
     env.mock_all_auths();
     let now = 1_797_494_200u64;
-    let (pm, guard, _token, _mint, alice, bob) = setup_market_env(&env, now);
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
 
     let xlm = Symbol::new(&env, "XLM");
     guard.set_state(&xlm, &11_800_000, &true, &0);
-    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true);
+    let id = pm.create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 120), &true, &token.address);
     pm.place_bet(&alice, &id, &Side::Yes, &1_000_000_000);
 
     // 1 stroop (< MIN_BET_STROOPS = 0.1 XLM) must fail
@@ -358,11 +362,52 @@ fn rejects_zero_length_lock_to_expiry_window() {
     let env = Env::default();
     env.mock_all_auths();
     let now = 1_797_494_200u64;
-    let (pm, _guard, _token, _mint, alice, _bob) = setup_market_env(&env, now);
+    let (pm, _guard, token, _mint, alice, bob) = setup_market_env(&env, now);
 
     let xlm = Symbol::new(&env, "XLM");
     assert_eq!(
-        pm.try_create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 60), &true),
+        pm.try_create_market(&alice, &xlm, &12_000_000, &(now + 60), &(now + 60), &true, &token.address),
         Err(Ok(MarketError::InvalidMarketParams))
     );
+}
+
+#[test]
+fn v31_fee_hard_cap_and_unsupported_asset_rejected() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let now = 1_797_494_200u64;
+    let (pm, guard, token, _mint, alice, bob) = setup_market_env(&env, now);
+    // Fee above 200 bps hard cap, and keeper > fee, both rejected
+    assert_eq!(pm.try_set_fee_config(&alice, &201u32, &25u32), Err(Ok(MarketError::InvalidFeeConfig)));
+    assert_eq!(pm.try_set_fee_config(&alice, &50u32, &51u32), Err(Ok(MarketError::InvalidFeeConfig)));
+    pm.set_fee_config(&alice, &200u32, &100u32);
+    assert_eq!(pm.get_config().settlement_fee_bps, 200);
+    // LOW-3: unsupported/unhealthy asset cannot create a market
+    let doge = Symbol::new(&env, "DOGE");
+    guard.set_state(&doge, &0, &false, &4);
+    assert!(pm.try_create_market(&bob, &doge, &12_000_000, &(now + 60), &(now + 120), &true, &token.address).is_err());
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(4000))]
+    #[test]
+    fn proptest_mul_div_u256_never_overflows(a in 0i128..i128::MAX/2, b in 0i128..1_000_000_000_000i128, d in 1i128..1_000_000_000_000i128) {
+        // M2: U256 mul_div matches exact math whenever result fits i128
+        let env = Env::default();
+        let r = PredictionMarketContract::mul_div(&env, a, b, d);
+        if let Some(expected) = a.checked_mul(b).map(|x| x / d) {
+            proptest::prop_assert_eq!(r, Some(expected));
+        }
+        if let Some(v) = r { proptest::prop_assert!(v >= 0); }
+    }
+    #[test]
+    fn proptest_fee_split_invariant(pool in 0i128..1_000_000_000_000_000i128, fee in 0u32..=200, keeper_frac in 0u32..=200) {
+        let env = Env::default();
+        let keeper_bps = keeper_frac.min(fee);
+        let fee_amt = PredictionMarketContract::mul_div(&env, pool, fee as i128, 10_000).unwrap();
+        let keeper_amt = PredictionMarketContract::mul_div(&env, pool, keeper_bps as i128, 10_000).unwrap();
+        proptest::prop_assert!(keeper_amt <= fee_amt);
+        proptest::prop_assert!(fee_amt <= pool / 50 + 1); // <=200bps
+        proptest::prop_assert_eq!((pool - fee_amt) + keeper_amt + (fee_amt - keeper_amt), pool);
+    }
 }

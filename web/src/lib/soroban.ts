@@ -746,6 +746,7 @@ export async function createMarketOnChain(
       nativeToScVal(BigInt(params.lockTime), { type: "u64" }),
       nativeToScVal(BigInt(params.expiryTime), { type: "u64" }),
       nativeToScVal(params.isAbove, { type: "bool" }),
+      new Address(CONTRACTS.xlmSac).toScVal(),
     ]
   );
 }
@@ -755,6 +756,7 @@ export async function settleMarketOnChain(
   marketId: number
 ): Promise<TxResult> {
   return submitContractCall(wallet, CONTRACTS.predictionMarket, "settle", [
+    new Address(wallet.publicKey).toScVal(),
     nativeToScVal(BigInt(marketId), { type: "u64" }),
   ]);
 }

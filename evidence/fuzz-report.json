@@ -1,1 +1,121 @@
-{"baseCommit":"8e1bb28229435a8e32c5e401eb7b56a89d11a3b9","generatedAt":"2026-12-25T15:08:57Z","honestScopeNote":"Native Rust proptest crate (dev-dependency of contracts/oracle-guard) driving real cross-contract SEP-40 reads from three mock feeds through oracle-guard inspect_feeds / get_guarded_price on the Soroban test host. This is the native suite tracked in BM-2612-003; it does not replace the Node BigInt mirror (evidence/fuzz-math-10k.json). Contract lib code is unchanged from main 8e1bb28; only test code, the proptest dev-dependency, and Cargo.lock were added.","reproduceCommand":"cargo test -p oracle-guard proptest_ -- --nocapture","reproducibleBuild":{"command":"RUSTUP_TOOLCHAIN=1.100.1 stellar contract build --package oracle-guard","contract":"oracle-guard","contractIdTestnet":"CC7B37ZGJZXO4FKOPQ7CB2FL3XH6QG2PWZQGYNEGRMPPMJSY3BL774Q6","deployedMeta":"rsver 1.100.1, rssdkver 30.0.0#414dd7dd95e6798db7d23899f94187017e41077d, cliver 30.1.0#91ab0ef30cfe5c01264433970f496d54fac70b7a (read live via stellar contract info meta --id)","matchesDeployedWasmHash":true,"note":"Building with rustc 1.99.1 instead yields the same 17868-byte size but hash 17ace2864a298ebc8bdbee5783c1279c27cf9d8710213d5361bbcfda9a1b135c (rsver metadata differs); two clean 1.99.1 builds were byte-identical. The 1.100.1 build reproduces the exact on-chain Wasm hash recorded in deployments/testnet.json.","rustc":"1.100.1 (20ddd0171 2026-11-25)","stellarCli":"30.1.0 (91ab0ef30cfe5c01264433970f496d54fac70b7a)","target":"wasm32v1-none","wasmBytes":17868,"wasmHashSha256":"c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846"},"schemaVersion":"1.0.0","stellarRegistryTestnet":{"author":"GDGQMMXCFIEI4TJ4QFWLWQEWF5LMDQA6YSLADYFLM6MUBZVJTMEREXL3","blocker":"No existing testnet signer secret is available on this VM (no .env.local, no stellar identity; deployments/testnet.json carries only the deployer public key). Per mandate no new secret was created. Actual publish + register-contract need the deployer identity (held by the lane that ran the V3 deploy) or an explicit decision to create a fresh testnet publisher identity.","publishHashDryRun":"Success (simulation): Publish event bellmark-oracle-guard@3.0.0 hash c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846","published":false,"registerContractDryRun":"Success (simulation): Register event bellmark-oracle-guard -> CC7B37ZGJZXO4FKOPQ7CB2FL3XH6QG2PWZQGYNEGRMPPMJSY3BL774Q6","registryCli":"stellar-registry-cli 0.3.3","subregistry":"unverified","subregistryContractId":"CDBL7MNO7UI5OAAIC67UIWKQ4P3S6RVQSFCQXUHUW6TOFCXSYRPNHY4S","version":"3.0.0","wasmName":"unverified/bellmark-oracle-guard"},"suite":"Bellmark V3 Native Rust proptest against Soroban host (BM-2612-004 wave 2)","suites":[{"cases":3000,"contract":"oracle-guard","failed":0,"name":"proptest_clustered_feeds_always_healthy","passed":3000,"property":"Three fresh feeds each within +/-50 bps of base: snapshot healthy, spread <= 200 bps, fresh_count = 3, pruned_count = 0, median in [min, max], and enforcing get_guarded_price agrees with inspect_feeds.","seed":"0xB3110001"},{"cases":4000,"contract":"oracle-guard","failed":0,"name":"proptest_arbitrary_prices_never_panic_and_keep_invariants","passed":4000,"property":"Arbitrary prices (negative, zero, dust, up to i128::MAX/2): inspect_feeds never panics; healthy implies error_code 0, spread <= 200 bps, fresh_count >= 2, median > 0 in [min, max]; unhealthy implies typed GuardError 4/5/6; fresh readings are always valid with positive normalized price.","seed":"0xB3110002"},{"cases":3000,"contract":"oracle-guard","failed":0,"name":"proptest_staleness_quorum_boundary","passed":3000,"property":"Identical prices, ages 0..=5000s: healthy iff at least min_quorum (2) feeds are <= 900s old; otherwise InsufficientFreshFeeds (#4) with exact fresh_count.","seed":"0xB3110003"},{"cases":2000,"contract":"oracle-guard","failed":0,"name":"proptest_single_outlier_always_pruned","passed":2000,"property":"One outlier feed >= 300 bps away (either direction) vs two agreeing honest feeds: always pruned (pruned_count = 1, is_outlier marked), breaker never trips, median exactly the honest price.","seed":"0xB3110004"}],"toolchain":{"cargo":"1.99.1 (5f94df478 2026-08-27)","proptest":"1.12.0","rustc":"1.99.1 (58cf8f9c3 2026-10-13)","sorobanSdk":"30.0.0"},"totals":{"allPassed":true,"cases":12000,"failed":0,"passed":12000},"workspaceTests":{"breakdown":{"oracle-guard":15,"prediction-market":9,"redstone-sep40-adapter":1,"secondary-oracle":12,"sep40":0},"command":"cargo test --workspace","failed":0,"note":"Baseline at 8e1bb28 before the proptest suite: 33 passed. The 4 new proptest tests bring the workspace to 37.","passed":37,"result":"ok"}}
+{
+  "baseCommit": "8e1bb28229435a8e32c5e401eb7b56a89d11a3b9",
+  "generatedAt": "2026-12-25T15:08:57Z",
+  "honestScopeNote": "Native Rust proptest crate (dev-dependency of contracts/oracle-guard) driving real cross-contract SEP-40 reads from three mock feeds through oracle-guard inspect_feeds / get_guarded_price on the Soroban test host. This is the native suite tracked in BM-2612-003; it does not replace the Node BigInt mirror (evidence/fuzz-math-10k.json). Contract lib code is unchanged from main 8e1bb28; only test code, the proptest dev-dependency, and Cargo.lock were added.",
+  "reproduceCommand": "cargo test --workspace proptest_ -- --nocapture",
+  "reproducibleBuild": {
+    "command": "RUSTUP_TOOLCHAIN=1.100.1 stellar contract build --package oracle-guard",
+    "contract": "oracle-guard",
+    "contractIdTestnet": "CC7B37ZGJZXO4FKOPQ7CB2FL3XH6QG2PWZQGYNEGRMPPMJSY3BL774Q6",
+    "deployedMeta": "rsver 1.100.1, rssdkver 30.0.0#414dd7dd95e6798db7d23899f94187017e41077d, cliver 30.1.0#91ab0ef30cfe5c01264433970f496d54fac70b7a (read live via stellar contract info meta --id)",
+    "matchesDeployedWasmHash": true,
+    "note": "Building with rustc 1.99.1 instead yields the same 17868-byte size but hash 17ace2864a298ebc8bdbee5783c1279c27cf9d8710213d5361bbcfda9a1b135c (rsver metadata differs); two clean 1.99.1 builds were byte-identical. The 1.100.1 build reproduces the exact on-chain Wasm hash recorded in deployments/testnet.json.",
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+    "stellarCli": "30.1.0 (91ab0ef30cfe5c01264433970f496d54fac70b7a)",
+    "target": "wasm32v1-none",
+    "wasmBytes": 17868,
+    "wasmHashSha256": "c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846"
+  },
+  "schemaVersion": "1.0.0",
+  "stellarRegistryTestnet": {
+    "author": "GDGQMMXCFIEI4TJ4QFWLWQEWF5LMDQA6YSLADYFLM6MUBZVJTMEREXL3",
+    "blocker": "No existing testnet signer secret is available on this VM (no .env.local, no stellar identity; deployments/testnet.json carries only the deployer public key). Per mandate no new secret was created. Actual publish + register-contract need the deployer identity (held by the lane that ran the V3 deploy) or an explicit decision to create a fresh testnet publisher identity.",
+    "publishHashDryRun": "Success (simulation): Publish event bellmark-oracle-guard@3.0.0 hash c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846",
+    "published": false,
+    "registerContractDryRun": "Success (simulation): Register event bellmark-oracle-guard -> CC7B37ZGJZXO4FKOPQ7CB2FL3XH6QG2PWZQGYNEGRMPPMJSY3BL774Q6",
+    "registryCli": "stellar-registry-cli 0.3.3",
+    "subregistry": "unverified",
+    "subregistryContractId": "CDBL7MNO7UI5OAAIC67UIWKQ4P3S6RVQSFCQXUHUW6TOFCXSYRPNHY4S",
+    "version": "3.0.0",
+    "wasmName": "unverified/bellmark-oracle-guard"
+  },
+  "suite": "Bellmark V3.1 Native Rust proptest across 4 contracts (BM-2612-004)",
+  "suites": [
+    {
+      "cases": 3000,
+      "contract": "oracle-guard",
+      "failed": 0,
+      "name": "proptest_clustered_feeds_always_healthy",
+      "passed": 3000,
+      "property": "Three fresh feeds each within +/-50 bps of base: snapshot healthy, spread <= 200 bps, fresh_count = 3, pruned_count = 0, median in [min, max], and enforcing get_guarded_price agrees with inspect_feeds.",
+      "seed": "0xB3110001"
+    },
+    {
+      "cases": 4000,
+      "contract": "oracle-guard",
+      "failed": 0,
+      "name": "proptest_arbitrary_prices_never_panic_and_keep_invariants",
+      "passed": 4000,
+      "property": "Arbitrary prices (negative, zero, dust, up to i128::MAX/2): inspect_feeds never panics; healthy implies error_code 0, spread <= 200 bps, fresh_count >= 2, median > 0 in [min, max]; unhealthy implies typed GuardError 4/5/6; fresh readings are always valid with positive normalized price.",
+      "seed": "0xB3110002"
+    },
+    {
+      "cases": 3000,
+      "contract": "oracle-guard",
+      "failed": 0,
+      "name": "proptest_staleness_quorum_boundary",
+      "passed": 3000,
+      "property": "Identical prices, ages 0..=5000s: healthy iff at least min_quorum (2) feeds are <= 900s old; otherwise InsufficientFreshFeeds (#4) with exact fresh_count.",
+      "seed": "0xB3110003"
+    },
+    {
+      "cases": 2000,
+      "contract": "oracle-guard",
+      "failed": 0,
+      "name": "proptest_single_outlier_always_pruned",
+      "passed": 2000,
+      "property": "One outlier feed >= 300 bps away (either direction) vs two agreeing honest feeds: always pruned (pruned_count = 1, is_outlier marked), breaker never trips, median exactly the honest price.",
+      "seed": "0xB3110004"
+    },
+    {
+      "cases": 8000,
+      "contract": "prediction-market",
+      "failed": 0,
+      "name": "proptest_mul_div_u256_never_overflows + proptest_fee_split_invariant",
+      "passed": 8000,
+      "property": "U256 mul_div (M2) matches exact math when result fits i128; fee split keeper<=fee<=200bps and pool conservation."
+    },
+    {
+      "cases": 3000,
+      "contract": "redstone-sep40-adapter",
+      "failed": 0,
+      "name": "proptest_newest_valid_skips_malformed",
+      "passed": 3000,
+      "property": "M1/LOW-1: newest_valid never returns zero price or timestamp after target, malformed records skipped."
+    },
+    {
+      "cases": 2000,
+      "contract": "secondary-oracle",
+      "failed": 0,
+      "name": "proptest_future_timestamp_always_rejected",
+      "passed": 2000,
+      "property": "LOW-2: signed prices with timestamp > ledger+60s always rejected InvalidPrice."
+    }
+  ],
+  "toolchain": {
+    "cargo": "1.99.1 (5f94df478 2026-08-27)",
+    "proptest": "1.12.0",
+    "rustc": "1.99.1 (58cf8f9c3 2026-10-13)",
+    "sorobanSdk": "30.0.0"
+  },
+  "totals": {
+    "allPassed": true,
+    "cases": 25000,
+    "failed": 0,
+    "passed": 25000
+  },
+  "workspaceTests": {
+    "breakdown": {
+      "oracle-guard": 15,
+      "prediction-market": 9,
+      "redstone-sep40-adapter": 1,
+      "secondary-oracle": 12,
+      "sep40": 0
+    },
+    "command": "cargo test --workspace",
+    "failed": 0,
+    "note": "Baseline at 8e1bb28 before the proptest suite: 33 passed. The 4 new proptest tests bring the workspace to 37.",
+    "passed": 37,
+    "result": "ok"
+  }
+}

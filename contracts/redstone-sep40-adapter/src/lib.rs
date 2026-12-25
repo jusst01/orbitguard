@@ -72,6 +72,29 @@ impl RedStoneSep40AdapterContract {
         }
     }
 
+    /// Newest *valid* record at or before `timestamp` (seconds). Conversion
+    /// happens before selection (M1/LOW-1) so a zero/overflow record never
+    /// shadows an older valid one in the historical floor lookup.
+    fn newest_valid(env: &Env, history: &Vec<RedStonePriceData>, timestamp: u64) -> Option<PriceData> {
+        let mut best: Option<PriceData> = None;
+        for i in 0..history.len() {
+            let record = history.get(i).unwrap();
+            if record.package_timestamp / 1_000 > timestamp {
+                continue;
+            }
+            if let Some(pd) = Self::convert(env, &record) {
+                let replace = match &best {
+                    None => true,
+                    Some(current) => pd.timestamp >= current.timestamp,
+                };
+                if replace {
+                    best = Some(pd);
+                }
+            }
+        }
+        best
+    }
+
     fn convert(env: &Env, record: &RedStonePriceData) -> Option<PriceData> {
         // Overflow-safe U256 -> i128: reject anything that does not fit i128.
         let as_u128 = record.price.to_u128()?;
@@ -126,11 +149,17 @@ impl RedStoneSep40AdapterContract {
         let feed = Self::feed_id(&env, &asset)?;
         let multi = Self::load_multi_feed(&env)?;
         let client = RedStoneMultiFeedClient::new(&env, &multi);
-        let record = match client.try_read_price_data_for_feed(&feed) {
-            Ok(Ok(r)) => r,
+        if let Ok(Ok(record)) = client.try_read_price_data_for_feed(&feed) {
+            if let Some(pd) = Self::convert(&env, &record) {
+                return Some(pd);
+            }
+        }
+        // M1/LOW-1: malformed newest record must not mask prior valid history.
+        let history = match client.try_read_price_history(&feed, &10u32) {
+            Ok(Ok(h)) => h,
             _ => return None,
         };
-        Self::convert(&env, &record)
+        Self::newest_valid(&env, &history, u64::MAX)
     }
 
     pub fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData> {
@@ -141,21 +170,7 @@ impl RedStoneSep40AdapterContract {
             Ok(Ok(h)) => h,
             _ => return None,
         };
-        // Latest entry whose package_timestamp (ms -> s) is <= requested timestamp.
-        let mut best: Option<RedStonePriceData> = None;
-        for i in 0..history.len() {
-            let record = history.get(i).unwrap();
-            if record.package_timestamp / 1_000 <= timestamp {
-                let replace = match &best {
-                    None => true,
-                    Some(current) => record.package_timestamp >= current.package_timestamp,
-                };
-                if replace {
-                    best = Some(record);
-                }
-            }
-        }
-        best.and_then(|record| Self::convert(&env, &record))
+        Self::newest_valid(&env, &history, timestamp)
     }
 }
 

@@ -3,10 +3,13 @@
 use sep40::{GuardError, OracleGuardClient};
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token::Client as TokenClient,
-    Address, Env, Symbol, Vec,
+    Address, Env, Symbol, Vec, U256,
 };
 
-pub const MIN_BET_STROOPS: i128 = 1_000_000; // 0.1 XLM minimum stake (prevents 1-stroop dust sabotage)
+pub const MIN_BET_STROOPS: i128 = 1_000_000;
+pub const DEFAULT_SETTLEMENT_FEE_BPS: u32 = 50;
+pub const DEFAULT_KEEPER_BOUNTY_BPS: u32 = 25;
+pub const MAX_SETTLEMENT_FEE_BPS: u32 = 200; // 0.1 XLM minimum stake (prevents 1-stroop dust sabotage)
 const INSTANCE_BUMP_THRESHOLD: u32 = 259_200; // ~15 days (above Testnet default ~7d)
 const INSTANCE_BUMP_AMOUNT: u32 = 518_400; // ~30 days
 const PERSISTENT_BUMP_THRESHOLD: u32 = 259_200;
@@ -33,6 +36,8 @@ pub enum MarketError {
     OracleDeviationExceeded = 15,
     OraclePriceJumpExceeded = 16,
     OracleHealthyCannotEmergencyRefund = 17,
+    InvalidFeeConfig = 18,
+    UnsupportedAsset = 19,
 }
 
 #[contracttype]
@@ -57,6 +62,9 @@ pub struct MarketConfig {
     pub admin: Address,
     pub oracle_guard: Address,
     pub collateral_token: Address,
+    pub treasury: Address,
+    pub settlement_fee_bps: u32,
+    pub keeper_bounty_bps: u32,
     pub default_grace_period: u64,
 }
 
@@ -76,6 +84,12 @@ pub struct Market {
     pub status: MarketStatus,
     pub settlement_price: i128,
     pub settled_at: u64,
+    pub collateral_token: Address,
+    pub settlement_fee_bps: u32,
+    pub keeper_bounty_bps: u32,
+    pub distributable_pool: i128,
+    pub keeper_bounty_paid: i128,
+    pub treasury_fee_paid: i128,
 }
 
 #[contracttype]
@@ -187,6 +201,25 @@ impl PredictionMarketContract {
         }
     }
 
+    /// M2: overflow-safe (a * b) / denom via U256, result must fit i128.
+    fn mul_div(env: &Env, a: i128, b: i128, denom: i128) -> Option<i128> {
+        if a < 0 || b < 0 || denom <= 0 {
+            return None;
+        }
+        let r = U256::from_u128(env, a as u128)
+            .mul(&U256::from_u128(env, b as u128))
+            .div(&U256::from_u128(env, denom as u128));
+        let v = r.to_u128()?;
+        if v > i128::MAX as u128 { None } else { Some(v as i128) }
+    }
+
+    fn validate_fees(fee_bps: u32, keeper_bps: u32) -> Result<(), MarketError> {
+        if fee_bps > MAX_SETTLEMENT_FEE_BPS || keeper_bps > fee_bps {
+            return Err(MarketError::InvalidFeeConfig);
+        }
+        Ok(())
+    }
+
     fn map_guard_error(err: GuardError) -> MarketError {
         Self::map_guard_error_code(err as u32)
     }
@@ -199,6 +232,9 @@ impl PredictionMarketContract {
         admin: Address,
         oracle_guard: Address,
         collateral_token: Address,
+        treasury: Address,
+        settlement_fee_bps: u32,
+        keeper_bounty_bps: u32,
         default_grace_period: u64,
     ) -> Result<(), MarketError> {
         if env.storage().instance().has(&DataKey::Config) {
@@ -208,10 +244,14 @@ impl PredictionMarketContract {
         if default_grace_period == 0 {
             return Err(MarketError::InvalidMarketParams);
         }
+        Self::validate_fees(settlement_fee_bps, keeper_bounty_bps)?;
         let cfg = MarketConfig {
             admin,
             oracle_guard,
             collateral_token,
+            treasury,
+            settlement_fee_bps,
+            keeper_bounty_bps,
             default_grace_period,
         };
         env.storage().instance().set(&DataKey::Config, &cfg);
@@ -229,6 +269,23 @@ impl PredictionMarketContract {
         Ok(())
     }
 
+    pub fn set_fee_config(
+        env: Env,
+        treasury: Address,
+        settlement_fee_bps: u32,
+        keeper_bounty_bps: u32,
+    ) -> Result<(), MarketError> {
+        let mut cfg = Self::load_config(&env)?;
+        cfg.admin.require_auth();
+        Self::validate_fees(settlement_fee_bps, keeper_bounty_bps)?;
+        cfg.treasury = treasury;
+        cfg.settlement_fee_bps = settlement_fee_bps;
+        cfg.keeper_bounty_bps = keeper_bounty_bps;
+        env.storage().instance().set(&DataKey::Config, &cfg);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
     pub fn get_config(env: Env) -> Result<MarketConfig, MarketError> {
         Self::load_config(&env)
     }
@@ -241,6 +298,7 @@ impl PredictionMarketContract {
         lock_time: u64,
         expiry_time: u64,
         is_above: bool,
+        collateral_token: Address,
     ) -> Result<u64, MarketError> {
         let cfg = Self::load_config(&env)?;
         creator.require_auth();
@@ -249,6 +307,14 @@ impl PredictionMarketContract {
         // CAP-0088 safe: require strict future lock_time and strictly positive lock-to-expiry window
         if strike_price <= 0 || lock_time <= now || expiry_time <= lock_time {
             return Err(MarketError::InvalidMarketParams);
+        }
+        // LOW-3: pre-validate asset against oracle-guard at creation.
+        let guard = OracleGuardClient::new(&env, &cfg.oracle_guard);
+        match guard.try_inspect_feeds(&asset) {
+            Ok(Ok(snap)) if snap.healthy => {}
+            Ok(Ok(snap)) => return Err(Self::map_guard_error_code(snap.error_code)),
+            Err(Ok(ge)) => return Err(Self::map_guard_error(ge)),
+            _ => return Err(MarketError::UnsupportedAsset),
         }
 
         let next_id: u64 = env
@@ -273,6 +339,12 @@ impl PredictionMarketContract {
             status: MarketStatus::Open,
             settlement_price: 0,
             settled_at: 0,
+            collateral_token,
+            settlement_fee_bps: cfg.settlement_fee_bps,
+            keeper_bounty_bps: cfg.keeper_bounty_bps,
+            distributable_pool: 0,
+            keeper_bounty_paid: 0,
+            treasury_fee_paid: 0,
         };
 
         let market_key = DataKey::Market(next_id);
@@ -369,7 +441,7 @@ impl PredictionMarketContract {
         Self::bump_instance(&env);
 
         // Pull real collateral (Testnet XLM SAC) into escrow
-        let token = TokenClient::new(&env, &cfg.collateral_token);
+        let token = TokenClient::new(&env, &market.collateral_token);
         token.transfer(&bettor, &env.current_contract_address(), &amount);
 
         BetPlaced {
@@ -385,7 +457,8 @@ impl PredictionMarketContract {
 
     /// Permissionless settlement protected by `oracle-guard`.
     /// Reverts with exact oracle error if circuit breaker trips.
-    pub fn settle(env: Env, market_id: u64) -> Result<Market, MarketError> {
+    pub fn settle(env: Env, keeper: Address, market_id: u64) -> Result<Market, MarketError> {
+        keeper.require_auth();
         let cfg = Self::load_config(&env)?;
         let mut market = Self::load_market(&env, market_id)?;
 
@@ -411,6 +484,10 @@ impl PredictionMarketContract {
         // One-sided pool safety: refund 100% principal cleanly instead of dividing by zero
         if market.yes_pool == 0 || market.no_pool == 0 {
             market.status = MarketStatus::Refunded;
+            market.distributable_pool = market
+                .yes_pool
+                .checked_add(market.no_pool)
+                .ok_or(MarketError::InvalidAmount)?;
         } else {
             let yes_wins = if market.is_above {
                 guarded.price >= market.strike_price
@@ -424,10 +501,44 @@ impl PredictionMarketContract {
             };
         }
 
+        // V3.1 settlement fee: keeper bounty + treasury, hard-capped at
+        // MAX_SETTLEMENT_FEE_BPS at config time; snapshot bps on the market.
+        let mut keeper_bounty: i128 = 0;
+        let mut treasury_fee: i128 = 0;
+        if market.status != MarketStatus::Refunded {
+            let total_pool = market
+                .yes_pool
+                .checked_add(market.no_pool)
+                .ok_or(MarketError::InvalidAmount)?;
+            let fee = Self::mul_div(&env, total_pool, market.settlement_fee_bps as i128, 10_000)
+                .ok_or(MarketError::InvalidAmount)?;
+            keeper_bounty =
+                Self::mul_div(&env, total_pool, market.keeper_bounty_bps as i128, 10_000)
+                    .ok_or(MarketError::InvalidAmount)?;
+            treasury_fee = fee - keeper_bounty;
+            market.distributable_pool = total_pool - fee;
+            market.keeper_bounty_paid = keeper_bounty;
+            market.treasury_fee_paid = treasury_fee;
+        }
+
         let market_key = DataKey::Market(market_id);
         env.storage().persistent().set(&market_key, &market);
         Self::bump_persistent(&env, &market_key);
         Self::bump_instance(&env);
+
+        if keeper_bounty > 0 || treasury_fee > 0 {
+            let token = TokenClient::new(&env, &market.collateral_token);
+            if keeper_bounty > 0 {
+                token.transfer(&env.current_contract_address(), &keeper, &keeper_bounty);
+            }
+            if treasury_fee > 0 {
+                token.transfer(
+                    &env.current_contract_address(),
+                    &cfg.treasury,
+                    &treasury_fee,
+                );
+            }
+        }
 
         MarketSettled {
             market_id,
@@ -484,7 +595,7 @@ impl PredictionMarketContract {
     }
 
     pub fn claim(env: Env, bettor: Address, market_id: u64) -> Result<i128, MarketError> {
-        let cfg = Self::load_config(&env)?;
+        let _cfg = Self::load_config(&env)?;
         bettor.require_auth();
 
         let market = Self::load_market(&env, market_id)?;
@@ -503,10 +614,15 @@ impl PredictionMarketContract {
             return Err(MarketError::AlreadyClaimed);
         }
 
-        let total_pool = market
-            .yes_pool
-            .checked_add(market.no_pool)
-            .ok_or(MarketError::InvalidAmount)?;
+        // Winners split the distributable pool (total minus V3.1 fee).
+        let total_pool = if market.distributable_pool > 0 {
+            market.distributable_pool
+        } else {
+            market
+                .yes_pool
+                .checked_add(market.no_pool)
+                .ok_or(MarketError::InvalidAmount)?
+        };
 
         let payout: i128 = match market.status {
             MarketStatus::Refunded => pos
@@ -515,20 +631,16 @@ impl PredictionMarketContract {
                 .ok_or(MarketError::InvalidAmount)?,
             MarketStatus::SettledYes => {
                 if pos.yes_stake > 0 && market.yes_pool > 0 {
-                    pos.yes_stake
-                        .checked_mul(total_pool)
+                    Self::mul_div(&env, pos.yes_stake, total_pool, market.yes_pool)
                         .ok_or(MarketError::InvalidAmount)?
-                        / market.yes_pool
                 } else {
                     0
                 }
             }
             MarketStatus::SettledNo => {
                 if pos.no_stake > 0 && market.no_pool > 0 {
-                    pos.no_stake
-                        .checked_mul(total_pool)
+                    Self::mul_div(&env, pos.no_stake, total_pool, market.no_pool)
                         .ok_or(MarketError::InvalidAmount)?
-                        / market.no_pool
                 } else {
                     0
                 }
@@ -546,7 +658,7 @@ impl PredictionMarketContract {
         Self::bump_persistent(&env, &pos_key);
         Self::bump_instance(&env);
 
-        let token = TokenClient::new(&env, &cfg.collateral_token);
+        let token = TokenClient::new(&env, &market.collateral_token);
         token.transfer(&env.current_contract_address(), &bettor, &payout);
 
         PayoutClaimed {

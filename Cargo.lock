@@ -1438,6 +1438,7 @@ dependencies = [
 name = "prediction-market"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "sep40",
  "soroban-sdk",
 ]
@@ -1579,6 +1580,7 @@ dependencies = [
 name = "redstone-sep40-adapter"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "sep40",
  "soroban-sdk",
 ]
@@ -1713,6 +1715,7 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "ml-dsa",
+ "proptest",
  "sep40",
  "soroban-sdk",
 ]
