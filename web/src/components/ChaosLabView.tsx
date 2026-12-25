@@ -33,6 +33,7 @@ import {
   type GuardSnapshot,
   type HistoricalPricePoint,
   type SecondaryOracleMeta,
+  getRedstoneReading,
   getReflectorReading,
   getSecondaryReading,
 } from "@/lib/soroban";
@@ -68,6 +69,9 @@ export interface GuidedProofState {
   guardCode?: number;
   marketCode?: number;
   spreadBps?: number;
+  restoredSpreadBps?: number;
+  prunedCount?: number;
+  outcome?: "pruned" | "halted";
   errorMessage?: string;
 }
 
@@ -115,6 +119,7 @@ export function ChaosLabView({
   const [customError, setCustomError] = useState<string | null>(null);
 
   const reflector = getReflectorReading(snapshot);
+  const redstone = getRedstoneReading(snapshot);
   const secondary = getSecondaryReading(snapshot);
   const errorInfo = snapshot
     ? GUARD_ERROR_MAP[snapshot.errorCode] ?? GUARD_ERROR_MAP[4]
@@ -127,18 +132,25 @@ export function ChaosLabView({
 
   const stage = activeGuided?.stage ?? "idle";
   const running = stage === "injecting" || stage === "verifying" || stage === "restoring";
+  const isDone = stage === "done";
+  const isPrunedOutcome = activeGuided?.outcome === "pruned";
+  const restoredSpread = activeGuided?.restoredSpreadBps ?? snapshot?.spreadBps;
   const captured = activeGuided?.spreadBps;
-  const spread = captured ?? snapshot?.spreadBps;
+  const spread = isDone ? restoredSpread : (captured ?? snapshot?.spreadBps);
   const ceiling = GUARD_PARAMS.maxDeviationBps;
   const range = 1366;
   const limitPosition = `${(ceiling / range) * 100}%`;
-  const breach = spread != null && spread > ceiling;
+  const breach = !isDone && !isPrunedOutcome && spread != null && spread > ceiling;
   const steps = [
     { label: "Inject +15%", phase: "injecting", tx: activeGuided?.injectTx,
       complete: Boolean(activeGuided?.injectTx), detail: "Injected" },
-    { label: "Simulate reverts", phase: "verifying",
-      complete: activeGuided?.guardCode === 5 && activeGuided.marketCode === 15,
-      detail: "Guard #5 · Market #15" },
+    { label: isPrunedOutcome ? "Outlier pruned" : "Simulate reverts", phase: "verifying",
+      complete:
+        (isPrunedOutcome && (activeGuided?.prunedCount ?? 0) >= 1) ||
+        (activeGuided?.guardCode === 5 && activeGuided.marketCode === 15),
+      detail: isPrunedOutcome
+        ? `Pruned ${activeGuided?.prunedCount ?? 1} · 2/3 Healthy`
+        : "Guard #5 · Market #15" },
     { label: "Clear override", phase: "restoring", tx: activeGuided?.clearTx,
       complete: Boolean(activeGuided?.clearTx) || stage === "done", detail: "Cleared" },
   ];
@@ -165,14 +177,17 @@ export function ChaosLabView({
               Testnet Oracle Chaos Lab
             </h2>
             <p className="mt-1.5 text-sm leading-[1.55] text-text-secondary">
-              Prove OrbitGuard’s circuit breaker live on Stellar Protocol 30
-              Testnet. Inject a real on-chain price spoof or staleness fault
-              into{" "}
+              Prove Bellmark V3’s 3-feed resilience live on Stellar Protocol 30
+              Testnet. Inject a real +15% spoof into{" "}
               <code className="font-mono text-xs text-text-primary">
                 secondary-oracle
               </code>
-              , watch the secondary dot breach the ±200 bps corridor below, and
-              verify both{" "}
+              : on a healthy 3/3 quorum,{" "}
+              <code className="font-mono text-xs text-text-primary">
+                oracle-guard
+              </code>{" "}
+              <strong>prunes the outlier (2/3 healthy)</strong>; if quorum
+              breaks or spreads diverge beyond ±200 bps, both{" "}
               <code className="font-mono text-xs text-text-primary">
                 oracle-guard (#5)
               </code>{" "}
@@ -180,7 +195,7 @@ export function ChaosLabView({
               <code className="font-mono text-xs text-text-primary">
                 prediction-market (#15)
               </code>{" "}
-              revert deterministically.
+              halt deterministically.
             </p>
           </div>
 
@@ -237,17 +252,60 @@ export function ChaosLabView({
           <div className="relative mt-4 grid gap-3 lg:grid-cols-2">
             <div className="rounded-lg border border-border-subtle bg-bg-surface p-4">
               <div className="flex flex-wrap justify-between gap-2 font-mono text-xs text-text-secondary">
-                <span>{captured != null ? "Proof spread" : "Live spread"}</span>
-                <span className={breach ? "text-danger-text" : "text-text-secondary"}>
-                  {spread == null ? "NO DATA" : breach ? "BREACH" : "WITHIN LIMIT"}
+                <span>
+                  {isDone
+                    ? "Recovery verified"
+                    : captured != null
+                      ? isPrunedOutcome
+                        ? "Inlier spread (post-prune)"
+                        : "Proof spread"
+                      : "Live spread"}
+                </span>
+                <span
+                  className={
+                    isDone
+                      ? "font-semibold text-success-text"
+                      : breach
+                        ? "text-danger-text"
+                        : isPrunedOutcome
+                          ? "font-semibold text-success-text"
+                          : "text-text-secondary"
+                  }
+                >
+                  {isDone
+                    ? "VERIFIED & RESTORED"
+                    : isPrunedOutcome
+                      ? `OUTLIER PRUNED (${activeGuided?.prunedCount ?? 1})`
+                      : spread == null
+                        ? "NO DATA"
+                        : breach
+                          ? "BREACH"
+                          : "WITHIN LIMIT"}
                 </span>
               </div>
               <div className="mt-2 flex items-baseline gap-2 font-mono text-text-primary">
-                <span className={`text-4xl font-semibold tabular ${breach ? "text-danger-text" : ""}`}>
+                <span
+                  className={`text-4xl font-semibold tabular ${
+                    isDone
+                      ? "text-success-text"
+                      : breach
+                        ? "text-danger-text"
+                        : ""
+                  }`}
+                >
                   {spread == null ? "—" : <NumberTicker value={spread} />}
                 </span>
-                <span className="text-xs text-text-secondary">bps</span>
+                <span className="text-xs text-text-secondary">
+                  bps{isDone ? " · HEALTHY" : ""}
+                </span>
               </div>
+              {isDone && captured != null ? (
+                <div className="mt-1 font-mono text-[11px] text-success-text">
+                  {isPrunedOutcome
+                    ? `Peak spoof pruned (${activeGuided?.prunedCount ?? 1} outlier isolated, ${captured} bps inlier) → Restored: ${restoredSpread ?? 0} bps`
+                    : `Peak breach: ${captured} bps → Restored: ${restoredSpread ?? 0} bps`}
+                </div>
+              ) : null}
               <div aria-hidden="true" className="relative mt-5 h-3 rounded-sm bg-danger-subtle">
                 <div className="h-full rounded-s-sm bg-success-subtle" style={{ width: limitPosition }} />
                 <div className={`absolute inset-y-0 start-0 rounded-sm motion-safe:transition-[width] motion-safe:duration-700 ${breach ? "bg-danger-solid" : "bg-success-solid"}`}
@@ -575,15 +633,23 @@ export function ChaosLabView({
                 <dt className="text-text-secondary">Reflector Feed #1</dt>
                 <dd className="font-mono font-semibold text-text-primary tabular">
                   {reflector
-                    ? `${formatPrice8(reflector.normalizedPrice, asset)} (${reflector.timestamp > 0 ? formatAge(reflector.ageSecs) : "missing"})`
+                    ? `${formatPrice8(reflector.normalizedPrice, asset)} (${reflector.timestamp > 0 ? formatAge(reflector.ageSecs) : "missing"})${reflector.isOutlier ? " · PRUNED" : ""}`
                     : "—"}
                 </dd>
               </div>
               <div className="flex items-center justify-between py-2.5">
-                <dt className="text-text-secondary">Secondary Feed #2</dt>
+                <dt className="text-text-secondary">RedStone Adapter #2</dt>
+                <dd className="font-mono font-semibold text-text-primary tabular">
+                  {redstone
+                    ? `${formatPrice8(redstone.normalizedPrice, asset)} (${redstone.timestamp > 0 ? formatAge(redstone.ageSecs) : "missing"})${redstone.isOutlier ? " · PRUNED" : ""}`
+                    : "—"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-text-secondary">Bellmark PQ Feed #3</dt>
                 <dd className="font-mono font-semibold text-text-primary tabular">
                   {secondary
-                    ? `${formatPrice8(secondary.normalizedPrice, asset)} (${secondary.timestamp > 0 ? formatAge(secondary.ageSecs) : "missing"})`
+                    ? `${formatPrice8(secondary.normalizedPrice, asset)} (${secondary.timestamp > 0 ? formatAge(secondary.ageSecs) : "missing"})${secondary.isOutlier ? " · PRUNED" : ""}`
                     : "—"}
                 </dd>
               </div>

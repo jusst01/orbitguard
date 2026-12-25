@@ -26,10 +26,10 @@ interface DocsViewProps {
 }
 
 const TOC_ITEMS = [
-  { id: "positioning", label: "1. Positioning & Stellar Stack" },
+  { id: "positioning", label: "1. Positioning & 3-Feed Stack" },
   { id: "sdk", label: "2. 6-Line Soroban SDK" },
-  { id: "architecture", label: "3. Contract Math & V2 Hardening" },
-  { id: "error-codes", label: "4. Error Codes (#14–#17)" },
+  { id: "architecture", label: "3. Contract Math & V3 Hardening" },
+  { id: "error-codes", label: "4. Error Codes (#4–#8, #14–#17)" },
   { id: "continuity", label: "5. Continuity & Sustainability" },
   { id: "limitations", label: "6. Honest Gaps & Trade-offs" },
   { id: "roadmap", label: "7. Post-Hackathon Roadmap" },
@@ -37,9 +37,10 @@ const TOC_ITEMS = [
 
 const RUST_SDK_SNIPPET = `use sep40::OracleGuardClient;
 use soroban_sdk::{Address, Env, Symbol};
-pub fn settle_safely(env: &Env, guard_id: &Address, asset: &Symbol) -> i128 {
+pub fn settle_at_expiry(env: &Env, guard_id: &Address, asset: &Symbol, expiry: u64) -> i128 {
     let guard = OracleGuardClient::new(env, guard_id);
-    guard.get_guarded_price(asset).price // 10^8 USD median; reverts #4/#5/#6
+    // Live spot: guard.get_guarded_price(asset).price
+    guard.get_guarded_price_at(asset, &expiry).price // 10^8 USD median; reverts #4-#7
 }`;
 
 export function DocsView({ onNavigate }: DocsViewProps) {
@@ -62,10 +63,10 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             absoluteStrokeWidth
             className="text-accent-solid"
           />
-          <span>OrbitGuard Whitepaper</span>
+          <span>Bellmark Whitepaper</span>
         </div>
         <p className="mt-1 font-mono text-[11px] text-text-muted">
-          v2.0 · Stellar Protocol 30 (&ldquo;Bell&rdquo;)
+          v3.0 · Stellar Protocol 30 (&ldquo;Bell&rdquo;)
         </p>
 
         <nav aria-label="Whitepaper sections" className="mt-4 space-y-1">
@@ -104,16 +105,20 @@ export function DocsView({ onNavigate }: DocsViewProps) {
       <article className="surface-card min-w-0 space-y-10 rounded-2xl p-6 sm:p-8 lg:col-span-9">
         <header className="border-b border-separator pb-6">
           <h1 className="text-2xl font-semibold leading-[1.15] tracking-[-0.02em] text-text-primary sm:text-3xl">
-            OrbitGuard V2 Technical Whitepaper, Rust SDK &amp; Roadmap
+            Bellmark V3 Technical Whitepaper, Rust SDK &amp; Roadmap
           </h1>
           <p className="mt-2.5 max-w-[68ch] text-sm leading-[1.6] text-text-secondary">
-            Complete architecture, composable{" "}
+            Complete architecture for Bellmark (ex-OrbitGuard): reusable 3-feed{" "}
             <code className="font-mono text-xs text-text-primary">
               oracle-guard
             </code>{" "}
-            integration guide, V2 security hardening (verified by 26 Rust unit
-            &amp; invariant tests), independent 3-exchange Ed25519 oracle
-            relayer, sustainable settlement continuity, and honest trade-offs.
+            across Reflector, RedStone MultiFeed SEP-40 Adapter, and native{" "}
+            <strong>CAP-87 ML-DSA-44</strong> post-quantum attestation, plus
+            historical{" "}
+            <code className="font-mono text-xs text-text-primary">
+              expiry_time
+            </code>{" "}
+            settlement and empirical 30-day multi-venue replay.
           </p>
         </header>
 
@@ -127,14 +132,14 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               className="text-accent-solid"
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
-              1. Positioning &amp; Where OrbitGuard Sits on Stellar
+              1. Positioning &amp; Where Bellmark Sits on Stellar
             </h2>
           </div>
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
-            OrbitGuard occupies two complementary layers in the Stellar DeFi
-            stack: a flagship zero-LP-risk binary options venue and a reusable
-            multi-oracle circuit-breaker primitive any Soroban protocol can call
-            in 6 lines of Rust.
+            Bellmark occupies two complementary layers in the Stellar DeFi
+            stack: a flagship zero-LP-risk binary options venue settling at
+            historical expiry and a reusable 3-feed multi-oracle circuit-breaker
+            primitive any Soroban protocol can call in 6 lines of Rust.
           </p>
 
           {/* 3-Layer Vertical Stack Flow */}
@@ -142,13 +147,13 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             <div className="rounded-xl border border-border-subtle bg-bg-surface p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-text-primary">
-                  Layer 1 · Dual Independent SEP-40 Price Feeds
+                  Layer 1 · Three Independent SEP-40 Price Feeds
                 </span>
                 <span className="font-mono text-[11px] text-text-muted">
-                  Real cross-exchange consensus
+                  Multi-provider + CAP-87 PQ
                 </span>
               </div>
-              <div className="mt-2 grid grid-cols-1 gap-2 font-mono text-[11px] sm:grid-cols-2">
+              <div className="mt-2 grid grid-cols-1 gap-2 font-mono text-[11px] sm:grid-cols-3">
                 <div className="rounded-lg border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
                   <div className="font-semibold text-text-primary">
                     Reflector External SEP-40
@@ -159,11 +164,18 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                 </div>
                 <div className="rounded-lg border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
                   <div className="font-semibold text-text-primary">
-                    Secondary Ed25519 (Kraken + Coinbase + Bitstamp)
+                    RedStone SEP-40 Adapter
                   </div>
                   <div className="text-text-muted">
-                    {truncateAddress(CONTRACTS.secondaryOracle, 5, 4)} · 8 dec ·
-                    24/7 cron
+                    {truncateAddress(CONTRACTS.redstoneAdapter, 5, 4)} · 8 dec · 86.4ks
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
+                  <div className="font-semibold text-text-primary">
+                    Secondary CAP-87 ML-DSA-44
+                  </div>
+                  <div className="text-text-muted">
+                    {truncateAddress(CONTRACTS.secondaryOracle, 5, 4)} · 8 dec · PQ
                   </div>
                 </div>
               </div>
@@ -233,7 +245,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
             Any Stellar lending protocol, perpetual DEX, vault, or RWA product
-            can inherit OrbitGuard’s multi-oracle circuit breaker immediately by
+            can inherit Bellmark’s multi-oracle circuit breaker immediately by
             importing our{" "}
             <code className="font-mono text-xs text-text-primary">sep40</code>{" "}
             client trait and pointing at{" "}
@@ -285,12 +297,13 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
 
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
-            OrbitGuard V2 is verified by{" "}
+            Bellmark V3 is verified by{" "}
             <strong className="text-text-primary">
-              26 Rust unit &amp; security regression tests
+              34 Rust unit &amp; security regression tests
             </strong>{" "}
-            covering arithmetic overflow protection, archival TTL persistence,
-            outlier pruning, dust resistance, and emergency-refund anti-griefing:
+            (31 Slice A + 3 FIX-1/2/3 regressions) covering CAP-87 ML-DSA-44,
+            RedStone MultiFeed SEP-40 conversion, monotonic timestamps, outlier
+            pruning, historical expiry settlement, and anti-griefing refunds:
           </p>
 
           <div className="overflow-x-auto rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-xs leading-[1.7] text-text-primary">
@@ -346,7 +359,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             </h2>
           </div>
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
-            OrbitGuard is intentionally{" "}
+            Bellmark is intentionally{" "}
             <strong className="text-text-primary">fail-closed</strong>. Rather
             than silently degrading to a single oracle when a feed drops out or
             diverges, every invariant violation produces a typed Soroban error:
@@ -524,16 +537,12 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           <ul className="max-w-[68ch] space-y-2.5 text-sm leading-[1.55] text-text-secondary">
             {[
               {
-                gap: "Spot-at-settle() price semantics & single-snapshot emergency refund",
-                fix: "Current V2 settles against the live guarded spot median when settle() is called after expiry_time, and trigger_emergency_refund() unlocks after expiry_time + 1,800s if inspect_feeds is unhealthy at call time. Phase 2 adds SEP-40 historical price(asset, expiry_time) consensus, narrow settlement windows, and multi-sample sustained outage checks.",
-              },
-              {
-                gap: "2-of-2 Testnet quorum (Reflector + 1 independent 3-exchange Ed25519 relayer)",
-                fix: "Expand to 3-of-5 independent SEP-40 feeds on Mainnet (Reflector CEX/DEX, Reflector Stellar DEX, Pyth/Band adapters, and 2 bonded Ed25519 signers) utilizing V2’s already-shipped outlier-pruning quorum.",
+                gap: "Historical retention window & keeper liveness (DOC-5)",
+                fix: "Reflector Testnet retains ~20–22 hours of 5-minute buckets, RedStone MultiFeed stores 10 historical records per feed, and secondary-oracle maintains a 64-snapshot ring buffer. Markets left unsettled beyond those retention windows gracefully fall back to permissionless trigger_emergency_refund() (100% principal safe, assuming keeper/caller settlement within the retention window).",
               },
               {
                 gap: "Permissionless Testnet Chaos Lab (lab_mode: true) & single testnet admin/relayer key",
-                fix: "On Testnet, set_lab_override/clear_lab_override are intentionally permissionless for Judge Wallet demos (disable_lab_mode() blocks new overrides after active overrides are cleared). Mainnet deploys a dedicated non-lab V3 build using __constructor, multisig + timelock admin, and KMS-isolated signer/relayer keys.",
+                fix: "On Testnet, set_lab_override/clear_lab_override are intentionally permissionless for Judge Wallet demos. In V3, lastprice() strictly gates on lab_mode == true and disable_lab_mode() atomically deletes all active overrides. Mainnet deploys a sealed build with multisig + timelock admin and KMS-isolated PQ/Ed25519 signing keys.",
               },
               {
                 gap: "Testnet Judge Wallet sessionStorage & write-path storage TTL extensions",
@@ -541,7 +550,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               },
               {
                 gap: "Single collateral asset (Native XLM SAC) on Testnet",
-                fix: "Parameterize collateral_token per market in Phase 2 so traders can settle in USDC / EURC SAC alongside Native XLM.",
+                fix: "Parameterize collateral_token per market in a future release so traders can settle in USDC / EURC SAC alongside Native XLM.",
               },
             ].map((item) => (
               <li
@@ -587,12 +596,12 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             {[
               {
                 phase: "Phase 1 · Live Now (Dec 2026)",
-                title: "Protocol 30 V2 Hardened Testnet & Attack Lab",
+                title: "Protocol 30 V3 Post-Quantum Testnet & Attack Lab",
                 status: "SHIPPED",
                 points: [
-                  "3 V2 Soroban contracts deployed with 30-day TTLs & 26 Rust security tests",
-                  "Live 24/7 independent Kraken/Coinbase/Bitstamp Ed25519 oracle relayer",
-                  "Interactive ±200 bps Corridor Chart, 1-Click Guided Attack Proof (#5/#15), Dark Mode",
+                  "4 V3 Soroban contracts (RedStone adapter + CAP-87 ML-DSA-44 + historical settle) with 30-day TTLs",
+                  "30-day multi-venue replay (2,163 hourly ticks; 0 false halts; 2,157/2,157 spoofs pruned)",
+                  "Interactive ±200 bps Corridor Chart, 3-Feed Quorum Matrix, Chaos Lab & Dark Mode",
                 ],
               },
               {
@@ -657,12 +666,14 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
 
           <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-[11px] text-text-muted break-all">
-            Verified Protocol 30 V2 Contracts · Guard:{" "}
+            Verified Protocol 30 V3 Contracts · Guard:{" "}
             <span className="text-text-primary">{CONTRACTS.oracleGuard}</span> ·
             Market:{" "}
             <span className="text-text-primary">
               {CONTRACTS.predictionMarket}
-            </span>
+            </span> ·
+            RedStone Adapter:{" "}
+            <span className="text-text-primary">{CONTRACTS.redstoneAdapter}</span>
           </div>
         </section>
       </article>

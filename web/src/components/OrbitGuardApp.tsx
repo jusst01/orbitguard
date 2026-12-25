@@ -53,7 +53,7 @@ import { OverviewView } from "./OverviewView";
 import { ProofsView, type SessionTxEntry } from "./ProofsView";
 import { ToastStack, type ToastMessage } from "./ToastStack";
 
-const SESSION_TX_STORAGE_KEY = "orbitguard_session_txs_v2";
+const SESSION_TX_STORAGE_KEY = "bellmark_session_txs_v3";
 
 function loadSavedSessionTxs(): SessionTxEntry[] {
   if (typeof window === "undefined") return [];
@@ -81,7 +81,7 @@ function pickDefaultMarketId(
   return markets[0].id;
 }
 
-export function OrbitGuardApp() {
+export function BellmarkApp() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [selectedAsset, setSelectedAsset] = useState<SupportedAsset>("XLM");
@@ -132,7 +132,7 @@ export function OrbitGuardApp() {
       const next = prev === "dark" ? "light" : "dark";
       document.documentElement.classList.toggle("dark", next === "dark");
       try {
-        window.localStorage.setItem("orbitguard-theme", next);
+        window.localStorage.setItem("bellmark-theme", next);
       } catch {
         // Ignore storage restrictions
       }
@@ -816,41 +816,55 @@ export function OrbitGuardApp() {
         spreadBps: atkSnap?.spreadBps,
       });
 
-      // Step 2: Verify BOTH oracle-guard (#5) AND prediction-market (#15) revert via live RPC simulation
+      // Step 2: Verify V3 outcome truthfully (3/3 outlier pruning OR 2/2 circuit halt)
       const proof = await runDualSimulation(
         targetAsset,
         afterInject?.recentMarkets ?? markets,
         activeW.publicKey
       );
-      recordSessionTx({
-        label: `Guided Proof [2/3]: Simulation-Verify Guard #${proof.code ?? 5} & Market #${proof.marketCheck?.code ?? 15}`,
-        status: "rejected",
-        detail: `Simulation-verified circuit breaker revert against live spoofed state at ${atkSnap?.spreadBps ?? ">200"} bps spread.`,
-      });
+      const outlierPruned = Boolean(
+        atkSnap && atkSnap.healthy && atkSnap.prunedCount >= 1
+      );
+      if (outlierPruned) {
+        recordSessionTx({
+          label: `Guided Proof [2/3]: 3-Feed Outlier Pruned (${targetAsset})`,
+          status: "confirmed",
+          detail: `Spoofed +15% feed isolated (pruned=${atkSnap?.prunedCount}, quorum ${atkSnap?.freshCount}/${atkSnap?.totalFeeds} Healthy at ${atkSnap?.spreadBps} bps).`,
+        });
+      } else {
+        recordSessionTx({
+          label: `Guided Proof [2/3]: Simulation-Verify Guard #${proof.code ?? 5} & Market #${proof.marketCheck?.code ?? 15}`,
+          status: "rejected",
+          detail: `Simulation-verified circuit breaker revert against live spoofed state at ${atkSnap?.spreadBps ?? ">200"} bps spread.`,
+        });
+      }
 
       setGuidedProof({
         asset: targetAsset,
         stage: "restoring",
         injectTx: injectRes.hash,
         spreadBps: atkSnap?.spreadBps,
-        guardCode: proof.code ?? 5,
-        marketCode: proof.marketCheck?.code ?? 15,
+        guardCode: outlierPruned ? 0 : (proof.code ?? 5),
+        marketCode: outlierPruned ? 0 : (proof.marketCheck?.code ?? 15),
+        prunedCount: atkSnap?.prunedCount ?? 0,
+        outcome: outlierPruned ? "pruned" : "halted",
       });
 
-      // Pause briefly so judge can see the live red corridor breach + #5 / #15 revert panels
+      // Pause briefly so judge can see the live outlier pruning / breach state
       await new Promise((resolve) => setTimeout(resolve, 2500));
 
-      // Step 3: Clear override back to live independent Ed25519 feed
+      // Step 3: Clear override back to live independent PQ/Ed25519 feed
       const clearRes = await clearLabOverrideOnChain(activeW, targetAsset);
       overrideCleared = true;
       recordSessionTx({
         label: `Guided Proof [3/3]: Clear ${targetAsset} Override`,
         status: "confirmed",
         txHash: clearRes.hash,
-        detail: "Restored independent Ed25519 feed — quorum 2/2 Healthy.",
+        detail: "Restored independent Bellmark V3 feed — 3/3 Healthy.",
       });
 
       const afterClear = await refreshChainData();
+      const restoredSnap = afterClear?.nextSnaps?.[targetAsset];
       await refreshWalletBalance(activeW.publicKey);
       await runDualSimulation(
         targetAsset,
@@ -864,14 +878,19 @@ export function OrbitGuardApp() {
         injectTx: injectRes.hash,
         clearTx: clearRes.hash,
         spreadBps: atkSnap?.spreadBps,
-        guardCode: proof.code ?? 5,
-        marketCode: proof.marketCheck?.code ?? 15,
+        restoredSpreadBps: restoredSnap?.spreadBps,
+        guardCode: outlierPruned ? 0 : (proof.code ?? 5),
+        marketCode: outlierPruned ? 0 : (proof.marketCheck?.code ?? 15),
+        prunedCount: atkSnap?.prunedCount ?? 0,
+        outcome: outlierPruned ? "pruned" : "halted",
       });
 
       pushToast({
         tone: "success",
         title: `Guided +15% Attack Proof Complete (${targetAsset})`,
-        detail: `Injected +15% spoof on-chain, simulation-verified Guard #${proof.code ?? 5} & Market #${proof.marketCheck?.code ?? 15} reverts against live state, then restored 2/2 Ed25519 quorum.`,
+        detail: outlierPruned
+          ? `3-feed guard pruned the +15% spoof (kept ${atkSnap?.freshCount}/${atkSnap?.totalFeeds} Healthy at ${atkSnap?.spreadBps} bps), then restored ${restoredSnap?.freshCount ?? 3}/${restoredSnap?.totalFeeds ?? 3} quorum.`
+          : `Injected +15% spoof on-chain, simulation-verified Guard #${proof.code ?? 5} & Market #${proof.marketCheck?.code ?? 15} reverts, then restored quorum.`,
         txHash: clearRes.hash,
       });
     } catch (err) {
@@ -1078,7 +1097,7 @@ export function OrbitGuardApp() {
           label: `Settle Market #${marketId}`,
           status: "confirmed",
           txHash: res.hash,
-          detail: "Finalized via oracle-guard::get_guarded_price.",
+          detail: "Finalized via oracle-guard::get_guarded_price_at(expiry_time).",
         });
         pushToast({
           tone: "success",
@@ -1356,8 +1375,8 @@ export function OrbitGuardApp() {
       <footer className="mt-10 border-t border-separator bg-bg-surface">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-text-muted sm:px-6">
           <span>
-            OrbitGuard V2 · Multi-Oracle Circuit-Breaker Prediction Market ·
-            Stellar Hacks: Full Orbit
+            Bellmark V3 (ex-OrbitGuard) · Post-Quantum Multi-Oracle Prediction
+            Market · Stellar Hacks: Full Orbit
           </span>
           <div className="flex flex-wrap items-center gap-4 font-mono tabular">
             <button
@@ -1368,8 +1387,8 @@ export function OrbitGuardApp() {
               Whitepaper &amp; Rust SDK
             </button>
             <span>
-              Stellar Protocol 30 (Bell) · SEP-40 + SEP-41 · 26 Tests · 0% Fee
-              Testnet
+              Stellar Protocol 30 (Bell) · CAP-87 ML-DSA-44 · RedStone +
+              Reflector · 0% Fee Testnet
             </span>
           </div>
         </div>
@@ -1390,3 +1409,5 @@ export function OrbitGuardApp() {
     </div>
   );
 }
+
+export const OrbitGuardApp = BellmarkApp;

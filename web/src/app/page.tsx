@@ -1,5 +1,5 @@
-import { OrbitGuardApp } from "@/components/OrbitGuardApp";
+import { BellmarkApp } from "@/components/OrbitGuardApp";
 
 export default function HomePage() {
-  return <OrbitGuardApp />;
+  return <BellmarkApp />;
 }

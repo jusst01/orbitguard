@@ -17,6 +17,7 @@ import {
   explorerTxUrl,
 } from "@/lib/contracts";
 import { truncateAddress } from "@/lib/format";
+import replayReport from "@/data/replay-report.json";
 
 export interface SessionTxEntry {
   id: string;
@@ -124,10 +125,10 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
               Protocol 30 deployed contracts
             </h2>
             <p className="mt-1 max-w-[60ch] text-sm leading-[1.5] text-text-secondary">
-              Three modular Soroban contracts deployed on Stellar Protocol{" "}
+              Four Bellmark V3 Soroban contracts deployed on Stellar Protocol{" "}
               {STELLAR_CONFIG.protocolVersion} ({STELLAR_CONFIG.protocolCodename}
-              ) Testnet, integrated directly with live Reflector SEP-40 and
-              Native XLM SAC.
+              ) Testnet, integrated with Reflector SEP-40, RedStone MultiFeed,
+              and Native XLM SAC.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-text-secondary tabular">
@@ -160,13 +161,13 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
                     </h3>
                     <span
                       className={`rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap ${
-                        entry.kind === "orbitguard"
+                        entry.kind === "bellmark"
                           ? "bg-accent-subtle text-accent-text"
                           : "bg-bg-sunken text-text-secondary"
                       }`}
                     >
-                      {entry.kind === "orbitguard"
-                        ? "OrbitGuard WASM"
+                      {entry.kind === "bellmark"
+                        ? "Bellmark V3 WASM"
                         : "External Testnet"}
                     </span>
                   </div>
@@ -240,15 +241,18 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
               <code className="font-mono text-xs text-text-primary">
                 deployments/testnet.json
               </code>{" "}
-              — independent Kraken/Coinbase/Bitstamp Ed25519 signed feed, full
-              Market #1 lifecycle, +15% manipulation circuit-breaker rejection
-              (Error #15 / #5), recovery, settlement, 50 XLM claim, and funded
-              open Markets #2–#4.
+              (V3) — RedStone per-feed staleness, CAP-87 ML-DSA-44 PQ submission,
+              +15% outlier pruning, historical{" "}
+              <code className="font-mono text-xs text-text-primary">
+                expiry_time
+              </code>{" "}
+              settlement, claim, and funded open Markets #2–#4.
             </p>
           </div>
-          <span className="font-mono text-xs text-text-muted tabular">
-            Ed25519 Signer: {truncateAddress(GUARD_PARAMS.signerPubkeyHex, 8, 8)}
-          </span>
+          <div className="text-right font-mono text-[11px] text-text-muted tabular">
+            <div>Ed25519: {truncateAddress(GUARD_PARAMS.signerPubkeyHex, 6, 6)}</div>
+            <div>ML-DSA-44 SHA256: {truncateAddress(GUARD_PARAMS.pqSignerPubkeySha256, 6, 6)}</div>
+          </div>
         </div>
 
         <div className="mt-5 overflow-x-auto">
@@ -315,6 +319,68 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
                         Reverted #15
                       </span>
                     )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* 30-Day Empirical Replay Evidence Table */}
+      <section className="surface-card rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-semibold leading-[1.2] tracking-[-0.015em] text-text-primary">
+              30-day empirical multi-venue replay
+            </h2>
+            <p className="mt-1 max-w-[65ch] text-sm leading-[1.5] text-text-secondary">
+              Reproducible replay of{" "}
+              <strong>{replayReport.totals.alignedTicks.toLocaleString("en-US")}</strong>{" "}
+              aligned hourly spot candles across Kraken, Coinbase, and Bitstamp (
+              <code className="font-mono text-xs text-text-primary">
+                {replayReport.reproduceCommand}
+              </code>
+              ).
+            </p>
+          </div>
+          <span className="rounded-md bg-success-subtle px-2.5 py-1 font-mono text-xs font-semibold text-success-text">
+            {replayReport.totals.naturalCircuitHalts} false halts / {replayReport.totals.adversarialSpoof3FeedPrunedHealthy} spoofed pruned
+          </span>
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-separator font-semibold uppercase tracking-[0.05em] text-text-muted">
+                <th className="py-2.5 pr-4">Asset</th>
+                <th className="py-2.5 pr-4">Aligned Ticks</th>
+                <th className="py-2.5 pr-4">Spread (med / p95 / p99 / max)</th>
+                <th className="py-2.5 pr-4">Max 1h Jump</th>
+                <th className="py-2.5 pr-4">Natural Halts</th>
+                <th className="py-2.5">+15% Spoof (3-feed / 2-feed)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-separator font-mono text-text-primary">
+              {replayReport.assets.map((row) => (
+                <tr key={row.asset}>
+                  <td className="py-3 pr-4 font-semibold">{row.asset}/USD</td>
+                  <td className="py-3 pr-4 tabular">
+                    {row.alignedTicks} ({row.threeVenueTicks} 3-venue)
+                  </td>
+                  <td className="py-3 pr-4 tabular">
+                    {row.spreadDistributionBps.median} / {row.spreadDistributionBps.p95} /{" "}
+                    {row.spreadDistributionBps.p99} / {row.spreadDistributionBps.max} bps
+                  </td>
+                  <td className="py-3 pr-4 tabular">{row.maxJumpBps} bps</td>
+                  <td className="py-3 pr-4 text-success-text tabular">
+                    {row.naturalCircuitHalts}
+                  </td>
+                  <td className="py-3 tabular">
+                    {row.adversarialSpoofPlus15Pct.threeFeedPrunedAndHealthy}/
+                    {row.adversarialSpoofPlus15Pct.ticksTested} pruned ·{" "}
+                    {row.adversarialSpoofPlus15Pct.twoFeedError5Halted}/
+                    {row.adversarialSpoofPlus15Pct.ticksTested} halted #5
                   </td>
                 </tr>
               ))}

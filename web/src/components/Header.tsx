@@ -107,7 +107,7 @@ export function Header({
             </span>
             <div>
               <div className="font-display text-base font-semibold leading-none tracking-[-0.02em] text-text-inverse">
-                OrbitGuard
+                Bellmark
               </div>
               <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] leading-none text-text-inverse-muted tabular">
                 <span

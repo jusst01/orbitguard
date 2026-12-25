@@ -11,12 +11,12 @@ import "@fontsource/jetbrains-mono/600.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "OrbitGuard — Oracle-Guarded Prediction Market on Stellar",
+  title: "Bellmark — Post-Quantum Multi-Oracle Guarded Markets on Stellar",
   description:
-    "Multi-oracle circuit-breaker binary options & prediction market live on Stellar Protocol 30 Testnet. Reflector SEP-40 + Ed25519 Signed Secondary Oracle + Live Attack Lab.",
+    "Multi-oracle circuit-breaker binary options live on Stellar Protocol 30 (Bell). Reflector SEP-40 + RedStone MultiFeed SEP-40 Adapter + CAP-87 ML-DSA-44 Secondary Oracle + historical expiry settlement.",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('orbitguard-theme');var d=s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('bellmark-theme')||localStorage.getItem('orbitguard-theme');var d=s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
 
 export default function RootLayout({
   children,

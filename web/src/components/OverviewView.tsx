@@ -23,8 +23,12 @@ import {
   type HistoricalPricePoint,
   type MarketRecord,
   type SecondaryOracleMeta,
+  getRedstoneReading,
   getReflectorReading,
+  getSecondaryReading,
 } from "@/lib/soroban";
+import { formatAge } from "@/lib/format";
+import replayReport from "@/data/replay-report.json";
 import type { WorkspaceTab } from "./Header";
 import { MarketOracleChart } from "./MarketOracleChart";
 import {
@@ -51,32 +55,32 @@ const COMPARISON_ROWS = [
   {
     dimension: "Oracle feed integrity",
     standard: "Relies on 1 unverified price feed",
-    orbitguard:
-      "Enforces ≥ 2 independent SEP-40 feeds (Reflector + 3-exchange Kraken/Coinbase/Bitstamp Ed25519 signer) normalized to 10⁸ decimals",
+    bellmark:
+      "3-feed SEP-40 quorum: Reflector + RedStone MultiFeed Adapter + CAP-87 ML-DSA-44 post-quantum secondary oracle (Kraken/Coinbase/Bitstamp)",
   },
   {
-    dimension: "Price manipulation at expiry",
+    dimension: "Price manipulation & spoofing",
     standard: "Single bad tick settles entire pool to the wrong side permanently",
-    orbitguard:
-      "Circuit breaker trips above 200 bps (2.00%) spread or 10% jump — blocks bets & settlement on-chain (Error #5 / #15)",
+    bellmark:
+      "Active outlier pruning keeps markets healthy (2/3) on single-feed spoofs; circuit breaker halts on quorum breach or >200 bps divergence (#5 / #15)",
   },
   {
-    dimension: "Liquidity & solvency risk",
-    standard: "AMM LPs absorb toxic flow and directional impermanent loss",
-    orbitguard:
-      "Zero-LP-risk pari-mutuel XLM SAC escrow (0% Testnet fee, 0.1 XLM min stake) with 100% auto-refund on 1-sided pools",
+    dimension: "Settlement timing fairness",
+    standard: "Spot-at-settle lets callers wait for price to cross strike after expiry",
+    bellmark:
+      "Historical expiry settlement via get_guarded_price_at(asset, expiry_time) with strictly monotonic oracle history (FIX-1) and future-ts rejection (FIX-2)",
   },
   {
     dimension: "Prolonged oracle outage",
     standard: "Markets stay frozen or can be grief-refunded when healthy",
-    orbitguard:
-      "Permissionless emergency refund unlocks after expiry + 1,800s grace ONLY when oracle remains tripped (Error #17 blocks healthy griefing)",
+    bellmark:
+      "Permissionless emergency refund unlocks after expiry + 1,800s grace ONLY when expiry snapshot is unhealthy (Error #17 blocks healthy griefing)",
   },
   {
-    dimension: "Protocol 30 & TTL readiness",
-    standard: "Duplicate timestamps fail checks & state archives after ~7 days",
-    orbitguard:
-      "CAP-0088 saturating timestamps plus automatic 30-day instance & persistent storage TTL extensions on every write",
+    dimension: "Protocol 30 & empirical rigor",
+    standard: "No post-quantum crypto, duplicate timestamps fail, zero replay data",
+    bellmark:
+      "Native CAP-87 ML-DSA-44 verify, CAP-0088 safe timestamps, 30-day multi-venue replay (2,163 hourly ticks), 34+ Rust tests & 30d TTLs",
   },
 ];
 
@@ -116,12 +120,17 @@ export function OverviewView({
   const settledCount = markets.filter((m) => m.status !== "Open").length;
 
   const xlmReflector = getReflectorReading(xlmSnap);
+  const xlmTripped = Boolean(xlmSnap && !xlmSnap.healthy);
   const xlmSpot =
-    xlmSnap && xlmSnap.medianPrice > 0n
+    xlmSnap && !xlmTripped && xlmSnap.medianPrice > 0n
       ? formatPrice8(xlmSnap.medianPrice, "XLM")
       : xlmReflector && xlmReflector.normalizedPrice > 0n
         ? formatPrice8(xlmReflector.normalizedPrice, "XLM")
         : "Loading…";
+  const heroReflector = getReflectorReading(heroSnap);
+  const heroRedstone = getRedstoneReading(heroSnap);
+  const heroSecondary = getSecondaryReading(heroSnap);
+  const xlmReplay = replayReport.assets.find((a) => a.asset === "XLM");
 
   return (
     <div className="space-y-8">
@@ -146,22 +155,30 @@ export function OverviewView({
             </div>
 
             <h1 className="mt-4 text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-text-primary sm:text-4xl">
-              Oracle-guarded binary options built for Stellar Protocol 30.
+              Post-quantum, multi-oracle guarded markets on Stellar Protocol 30.
             </h1>
 
             <p className="mt-4 max-w-[60ch] text-base leading-[1.6] text-text-secondary">
-              Single-oracle prediction markets carry a silent wipeout risk: one
-              glitched or spoofed price at expiry settles the entire pool to the
-              wrong side permanently.{" "}
+              Single-oracle prediction markets carry two wipeout risks: a
+              spoofed tick settles the pool wrong, and spot-time settlement lets
+              callers game expiry.{" "}
               <strong className="font-semibold text-text-primary">
-                OrbitGuard
+                Bellmark
               </strong>{" "}
-              places a reusable Soroban multi-oracle circuit breaker (
+              (ex-OrbitGuard) places a 3-feed Soroban circuit breaker (
               <code className="font-mono text-sm text-text-primary">
                 oracle-guard
               </code>
-              ) directly between Reflector SEP-40, our independent Ed25519
-              exchange feed, and zero-LP-risk Native XLM pari-mutuel pools.
+              ) across Reflector SEP-40, a live RedStone MultiFeed adapter, and
+              our native{" "}
+              <strong className="font-semibold text-text-primary">
+                CAP-87 ML-DSA-44
+              </strong>{" "}
+              post-quantum feed — settling strictly at historical{" "}
+              <code className="font-mono text-sm text-text-primary">
+                expiry_time
+              </code>
+              .
             </p>
 
             {/* Primary + Secondary CTAs (strictly 1 filled primary CTA per view) */}
@@ -225,7 +242,9 @@ export function OverviewView({
             </div>
             <dl className="grid grid-cols-2 gap-4 rounded-xl border border-border-subtle bg-bg-sunken p-4 [overflow-wrap:anywhere]">
               <div>
-                <dt className="text-xs text-text-muted">Live XLM Spot</dt>
+                <dt className="text-xs text-text-muted">
+                  {xlmTripped ? "Reflector Ref (Tripped)" : "Live XLM Spot"}
+                </dt>
                 <dd className="mt-1 font-mono text-base font-semibold text-text-primary tabular">
                   <NumberTicker value={xlmSpot} />
                 </dd>
@@ -268,7 +287,7 @@ export function OverviewView({
                 >
                   {xlmSnap
                     ? xlmSnap.healthy
-                      ? `2/2 Healthy (${xlmSnap.spreadBps} bps)`
+                      ? `${xlmSnap.freshCount}/${xlmSnap.totalFeeds} Healthy${xlmSnap.prunedCount > 0 ? ` (${xlmSnap.prunedCount} pruned)` : ""} (${xlmSnap.spreadBps} bps)`
                       : `Tripped (#${xlmSnap.errorCode})`
                     : "Checking…"}
                 </strong>
@@ -288,7 +307,7 @@ export function OverviewView({
                   onClick={() => onNavigate("proofs")}
                   className="font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
                 >
-                  Audit 5 Contract IDs &amp; TX Proofs →
+                  Audit 7 Contract IDs &amp; Replay Proofs →
                 </button>
               )}
             </div>
@@ -331,6 +350,145 @@ export function OverviewView({
             onOpenChaosLab={onOpenChaosLabForAsset}
             onPreviewChange={setPreviewSpoof}
           />
+
+          {/* Live 3-Feed Quorum & 4-Invariant Matrix */}
+          <div className="rounded-xl border border-border-subtle bg-bg-sunken p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.05em] text-text-secondary">
+                Live 3-Feed Quorum Matrix · {heroAsset}/USD
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                  heroSnap?.healthy
+                    ? "bg-success-subtle text-success-text"
+                    : "bg-warning-subtle text-warning-text"
+                }`}
+              >
+                {heroSnap
+                  ? heroSnap.healthy
+                    ? `${heroSnap.freshCount}/${heroSnap.totalFeeds} Healthy${heroSnap.prunedCount > 0 ? ` · ${heroSnap.prunedCount} Pruned` : ""}`
+                    : `Tripped (#${heroSnap.errorCode})`
+                  : "Syncing…"}
+              </span>
+            </div>
+
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {[
+                { label: "Feed #1 · Reflector", tag: "SEP-40 · 14d", r: heroReflector },
+                { label: "Feed #2 · RedStone", tag: "SEP-40 Adapter", r: heroRedstone },
+                {
+                  label: "Feed #3 · Bellmark PQ",
+                  tag: heroMeta?.isLabOverridden ? "Lab Override" : "CAP-87 ML-DSA-44",
+                  r: heroSecondary,
+                },
+              ].map((f) => {
+                const outlier = f.r?.isOutlier ?? false;
+                const fresh = f.r?.isFresh ?? false;
+                return (
+                  <div
+                    key={f.label}
+                    className={`rounded-lg border px-2.5 py-2 ${
+                      outlier
+                        ? "border-warning-border bg-warning-subtle"
+                        : "border-border-subtle bg-bg-surface"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-text-primary">
+                      <span className="truncate">{f.label}</span>
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          outlier
+                            ? "bg-warning-solid"
+                            : fresh
+                              ? "bg-success-solid"
+                              : "bg-danger-solid"
+                        }`}
+                      />
+                    </div>
+                    <div className="mt-1 font-mono text-xs font-semibold text-text-primary tabular">
+                      {f.r && f.r.normalizedPrice > 0n
+                        ? formatPrice8(f.r.normalizedPrice, heroAsset)
+                        : "—"}
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between gap-1 font-mono text-[10px] text-text-muted tabular">
+                      <span>{f.r && f.r.timestamp > 0 ? formatAge(f.r.ageSecs) : "missing"}</span>
+                      <span className="truncate">{outlier ? "Outlier Pruned" : f.tag}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[10px]">
+              {[
+                { label: "Price > 0", ok: heroSnap ? heroSnap.readings.some((r) => r.isValid) : true },
+                { label: `Quorum ≥ ${GUARD_PARAMS.minQuorum}`, ok: heroSnap ? heroSnap.freshCount >= GUARD_PARAMS.minQuorum : true },
+                { label: `Spread ≤ ${GUARD_PARAMS.maxDeviationBps}bps`, ok: heroSnap ? heroSnap.spreadBps <= GUARD_PARAMS.maxDeviationBps : true },
+                { label: `Jump ≤ ${GUARD_PARAMS.maxJumpBps}bps`, ok: heroSnap ? heroSnap.errorCode !== 6 : true },
+              ].map((pill) => (
+                <span
+                  key={pill.label}
+                  className={`rounded-md border px-2 py-0.5 font-semibold ${
+                    pill.ok
+                      ? "border-success-border bg-success-subtle text-success-text"
+                      : "border-danger-border bg-danger-subtle text-danger-text"
+                  }`}
+                >
+                  {pill.ok ? "✓" : "✕"} {pill.label}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* 30-Day Empirical Replay Evidence Card */}
+          <div className="rounded-xl border border-border-subtle bg-bg-sunken p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.05em] text-text-secondary">
+                30-Day Empirical Multi-Venue Replay (Kraken · Coinbase · Bitstamp)
+              </span>
+              <span className="font-mono text-[11px] font-semibold text-success-text">
+                {replayReport.totals.adversarialSpoof3FeedPrunedHealthy}/
+                {replayReport.totals.adversarialSpoofTicksTested} spoofed ticks pruned
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2.5 font-mono text-xs sm:grid-cols-4">
+              <div>
+                <div className="text-[10px] text-text-muted">Aligned Ticks</div>
+                <div className="font-semibold text-text-primary tabular">
+                  {replayReport.totals.alignedTicks.toLocaleString("en-US")}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-text-muted">XLM p95 / Max</div>
+                <div className="font-semibold text-text-primary tabular">
+                  {xlmReplay ? `${xlmReplay.spreadDistributionBps.p95} / ${xlmReplay.spreadDistributionBps.max} bps` : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-text-muted">Natural Halts</div>
+                <div className="font-semibold text-success-text tabular">
+                  {replayReport.totals.naturalCircuitHalts} (0% FP)
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-text-muted">2-Feed #5 Halt</div>
+                <div className="font-semibold text-text-primary tabular">
+                  {replayReport.totals.adversarialSpoof2FeedHaltedError5}/
+                  {replayReport.totals.adversarialSpoofTicksTested}
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-separator pt-2 font-mono text-[10px] text-text-muted">
+              <span>Replay CLI: <code className="text-text-primary">{replayReport.reproduceCommand}</code></span>
+              <button
+                type="button"
+                onClick={() => onNavigate("proofs")}
+                className="font-semibold text-accent-text hover:underline"
+              >
+                Full table →
+              </button>
+            </div>
+          </div>
         </SpotlightCard>
       </section>
 
@@ -339,7 +497,7 @@ export function OverviewView({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold leading-[1.2] tracking-[-0.015em] text-text-primary">
-              Test OrbitGuard live in 60 seconds
+              Test Bellmark V3 live in 60 seconds
             </h2>
             <p className="mt-1 max-w-[65ch] text-sm text-text-secondary">
               Every action below executes real transactions on Stellar Protocol
@@ -384,7 +542,7 @@ export function OverviewView({
             {
               step: "Step 3",
               title: "Run 1-click guided attack proof",
-              body: "Inject a real +15% spoof on-chain and simulation-verify Soroban rejects BOTH oracle-guard (#5) and prediction-market (#15) against live state.",
+              body: "Inject a real +15% spoof on-chain: watch 3-feed outlier pruning isolate the spoof (2/3 healthy), then verify recovery back to 3/3.",
               action: "Open Chaos Lab",
               tab: "chaos" as WorkspaceTab,
             },
@@ -429,12 +587,12 @@ export function OverviewView({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold leading-[1.2] tracking-[-0.015em] text-text-primary">
-              Why OrbitGuard vs. standard on-chain prediction markets
+              Why Bellmark V3 vs. standard on-chain prediction markets
             </h2>
             <p className="mt-1 max-w-[65ch] text-sm text-text-secondary">
-              Every failure mode below is enforced directly in Soroban Rust
-              smart contracts (verified by 26 unit &amp; security tests) — never
-              off-chain frontend checks.
+              Every invariant below is enforced directly in Soroban Protocol 30
+              Rust contracts (verified by unit &amp; security regression tests +
+              30-day empirical multi-venue replay) — never off-chain frontend checks.
             </p>
           </div>
           <button
@@ -452,7 +610,7 @@ export function OverviewView({
               <tr className="border-b border-separator text-xs font-semibold uppercase tracking-[0.05em] text-text-muted">
                 <th className="py-2.5 pr-4">Risk Dimension</th>
                 <th className="py-2.5 pr-4">Typical Single-Oracle Market</th>
-                <th className="py-2.5">OrbitGuard V2 (Stellar Protocol 30)</th>
+                <th className="py-2.5">Bellmark V3 (Stellar Protocol 30)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-separator">
@@ -480,7 +638,7 @@ export function OverviewView({
                         absoluteStrokeWidth
                         className="mt-0.5 shrink-0 text-success-solid"
                       />
-                      <span>{row.orbitguard}</span>
+                      <span>{row.bellmark}</span>
                     </span>
                   </td>
                 </tr>

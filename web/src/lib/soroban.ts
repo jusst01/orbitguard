@@ -17,7 +17,7 @@ import {
 } from "./contracts";
 
 const READ_SOURCE =
-  "GAGDCPK6EX6J2FECUWTTFP2NXTMA4IGBWJU5ORDLYUQJKE5HI6XNGRWO";
+  "GDGQMMXCFIEI4TJ4QFWLWQEWF5LMDQA6YSLADYFLM6MUBZVJTMEREXL3";
 
 let cachedServer: rpc.Server | null = null;
 let cachedReflectorDecimals: number | null = null;
@@ -39,6 +39,7 @@ export interface FeedReading {
   ageSecs: number;
   isFresh: boolean;
   isValid: boolean;
+  isOutlier: boolean;
 }
 
 export interface GuardSnapshot {
@@ -49,6 +50,7 @@ export interface GuardSnapshot {
   spreadBps: number;
   freshCount: number;
   totalFeeds: number;
+  prunedCount: number;
   healthy: boolean;
   errorCode: number;
   ledgerTimestamp: number;
@@ -114,12 +116,24 @@ export function getReflectorReading(
   );
 }
 
+export function getRedstoneReading(
+  snapshot: GuardSnapshot | null | undefined
+): FeedReading | null {
+  if (!snapshot) return null;
+  return (
+    snapshot.readings.find((r) => r.feed === CONTRACTS.redstoneAdapter) ??
+    snapshot.readings[1] ??
+    null
+  );
+}
+
 export function getSecondaryReading(
   snapshot: GuardSnapshot | null | undefined
 ): FeedReading | null {
   if (!snapshot) return null;
   return (
     snapshot.readings.find((r) => r.feed === CONTRACTS.secondaryOracle) ??
+    snapshot.readings[2] ??
     snapshot.readings[1] ??
     null
   );
@@ -149,8 +163,11 @@ function labelForFeed(addr: string): string {
   if (addr === CONTRACTS.reflectorOracle) {
     return "Reflector External (SEP-40)";
   }
+  if (addr === CONTRACTS.redstoneAdapter) {
+    return "RedStone MultiFeed (SEP-40 Adapter)";
+  }
   if (addr === CONTRACTS.secondaryOracle) {
-    return "OrbitGuard Secondary (Ed25519)";
+    return "Bellmark Secondary (CAP-87 ML-DSA-44)";
   }
   return "SEP-40 Oracle Feed";
 }
@@ -217,6 +234,7 @@ export async function inspectFeeds(
       ageSecs: toNumber(r.age_secs),
       isFresh: Boolean(r.is_fresh),
       isValid: Boolean(r.is_valid),
+      isOutlier: Boolean(r.is_outlier),
     };
   });
 
@@ -228,6 +246,7 @@ export async function inspectFeeds(
     spreadBps: toNumber(raw?.spread_bps),
     freshCount: toNumber(raw?.fresh_count),
     totalFeeds: toNumber(raw?.total_feeds),
+    prunedCount: toNumber(raw?.pruned_count),
     healthy: Boolean(raw?.healthy),
     errorCode: toNumber(raw?.error_code),
     ledgerTimestamp: toNumber(raw?.ledger_timestamp),

@@ -341,12 +341,12 @@ export function MarketOracleChart({
             </span>
           </div>
           <p className="mt-0.5 text-xs text-text-secondary">
-            Live Reflector history wrapped in OrbitGuard’s{" "}
+            Live Reflector history wrapped in Bellmark’s{" "}
             <strong className="font-mono text-text-primary">±200 bps</strong>{" "}
             circuit-breaker envelope
             {market
               ? ` vs Market #${market.id} strike.`
-              : " against our independent Ed25519 feed."}
+              : " across Reflector, RedStone, and CAP-87 ML-DSA-44."}
           </p>
         </div>
 
@@ -756,7 +756,7 @@ export function MarketOracleChart({
               }`}
             />
             <span>
-              Secondary Ed25519
+              Bellmark CAP-87 PQ
               {secondaryMeta?.isLabOverridden ? " (Lab)" : ""}
             </span>
           </span>

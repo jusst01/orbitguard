@@ -359,7 +359,7 @@ export function MarketsView({
           </button>
         </div>
 
-        {/* Unique OrbitGuard Signature Chart for Selected Market */}
+        {/* Unique Bellmark Signature Chart for Selected Market */}
         {selectedMarket && selectedAsset ? (
           <MarketOracleChart
             asset={selectedAsset}
@@ -651,7 +651,7 @@ export function MarketsView({
                     </p>
                     <p className="mt-1">
                       {isStaleFault
-                        ? "By design, OrbitGuard refuses single-oracle execution. Sync the Secondary Oracle below to restore 2/2 quorum instantly."
+                        ? "By design, Bellmark refuses single-oracle execution. Sync the Secondary Oracle below to restore quorum instantly."
                         : "Cross-feed deviation exceeded policy limits. Clear the attack override in Chaos Lab before betting or settling."}
                     </p>
                     <div className="mt-2.5 flex flex-wrap items-center gap-3">

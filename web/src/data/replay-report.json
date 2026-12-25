@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "generatedAtUtc": "2026-12-25T13:08:19.814Z",
+  "reproduceCommand": "node scripts/replay-historical-30d.mjs",
+  "windowDays": 30,
+  "candleIntervalSecs": 3600,
+  "venues": [
+    "Kraken",
+    "Coinbase",
+    "Bitstamp"
+  ],
+  "guardPolicy": {
+    "minQuorum": 2,
+    "maxDeviationBps": 200,
+    "maxJumpBps": 1000,
+    "targetDecimals": 8
+  },
+  "totals": {
+    "alignedTicks": 2163,
+    "threeVenueTicks": 2157,
+    "naturalOutliersPruned": 0,
+    "naturalCircuitHalts": 0,
+    "adversarialSpoofTicksTested": 2157,
+    "adversarialSpoof3FeedPrunedHealthy": 2157,
+    "adversarialSpoof2FeedHaltedError5": 2157
+  },
+  "assets": [
+    {
+      "asset": "XLM",
+      "windowStartUtc": "2026-11-25T13:00:00.000Z",
+      "windowEndUtc": "2026-12-25T13:00:00.000Z",
+      "venueCandleCounts": {
+        "kraken": 721,
+        "coinbase": 720,
+        "bitstamp": 720
+      },
+      "alignedTicks": 721,
+      "threeVenueTicks": 719,
+      "twoVenueTicks": 2,
+      "spreadDistributionBps": {
+        "median": 6,
+        "p95": 19,
+        "p99": 35,
+        "max": 50
+      },
+      "maxJumpBps": 715,
+      "naturalOutliersPruned": 0,
+      "naturalCircuitHalts": 0,
+      "adversarialSpoofPlus15Pct": {
+        "ticksTested": 719,
+        "threeFeedPrunedAndHealthy": 719,
+        "threeFeedCircuitHalted": 0,
+        "twoFeedError5Halted": 719
+      }
+    },
+    {
+      "asset": "BTC",
+      "windowStartUtc": "2026-11-25T13:00:00.000Z",
+      "windowEndUtc": "2026-12-25T13:00:00.000Z",
+      "venueCandleCounts": {
+        "kraken": 721,
+        "coinbase": 720,
+        "bitstamp": 720
+      },
+      "alignedTicks": 721,
+      "threeVenueTicks": 719,
+      "twoVenueTicks": 2,
+      "spreadDistributionBps": {
+        "median": 1,
+        "p95": 4,
+        "p99": 7,
+        "max": 16
+      },
+      "maxJumpBps": 511,
+      "naturalOutliersPruned": 0,
+      "naturalCircuitHalts": 0,
+      "adversarialSpoofPlus15Pct": {
+        "ticksTested": 719,
+        "threeFeedPrunedAndHealthy": 719,
+        "threeFeedCircuitHalted": 0,
+        "twoFeedError5Halted": 719
+      }
+    },
+    {
+      "asset": "ETH",
+      "windowStartUtc": "2026-11-25T13:00:00.000Z",
+      "windowEndUtc": "2026-12-25T13:00:00.000Z",
+      "venueCandleCounts": {
+        "kraken": 721,
+        "coinbase": 720,
+        "bitstamp": 720
+      },
+      "alignedTicks": 721,
+      "threeVenueTicks": 719,
+      "twoVenueTicks": 2,
+      "spreadDistributionBps": {
+        "median": 2,
+        "p95": 5,
+        "p99": 8,
+        "max": 24
+      },
+      "maxJumpBps": 704,
+      "naturalOutliersPruned": 0,
+      "naturalCircuitHalts": 0,
+      "adversarialSpoofPlus15Pct": {
+        "ticksTested": 719,
+        "threeFeedPrunedAndHealthy": 719,
+        "threeFeedCircuitHalted": 0,
+        "twoFeedError5Halted": 719
+      }
+    }
+  ]
+}

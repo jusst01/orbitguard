@@ -19,6 +19,7 @@ import { formatAge, formatBps, formatPrice8 } from "@/lib/format";
 import {
   type GuardSnapshot,
   type SecondaryOracleMeta,
+  getRedstoneReading,
   getReflectorReading,
   getSecondaryReading,
 } from "@/lib/soroban";
@@ -49,6 +50,7 @@ export function OracleTelemetryBar({
   walletConnected,
 }: OracleTelemetryBarProps) {
   const reflectorReading = getReflectorReading(snapshot);
+  const redstoneReading = getRedstoneReading(snapshot);
   const secondaryReading = getSecondaryReading(snapshot);
 
   // Compute live visual spread even when a feed is stale (for diagnostic visibility)
@@ -254,7 +256,9 @@ export function OracleTelemetryBar({
                     : "text-danger-text"
                 }
               >
-                {snapshot ? `${snapshot.freshCount}/${snapshot.totalFeeds}` : "—"}
+                {snapshot
+                  ? `${snapshot.freshCount}/${snapshot.totalFeeds}${snapshot.prunedCount > 0 ? ` (${snapshot.prunedCount} pruned)` : ""}`
+                  : "—"}
               </strong>
             </span>
             <span>·</span>
@@ -333,55 +337,77 @@ export function OracleTelemetryBar({
           ) : null}
         </div>
 
-        {/* Live Dual Feed Readout */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:col-span-4">
+        {/* Live 3-Feed Readout */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:col-span-4">
           {[
             {
-              title: "Reflector SEP-40",
+              title: "Reflector",
               reading: reflectorReading,
               badge: "14→8 dec",
             },
             {
-              title: "Secondary Ed25519",
+              title: "RedStone",
+              reading: redstoneReading,
+              badge: "86.4ks push",
+            },
+            {
+              title: "Bellmark PQ",
               reading: secondaryReading,
               badge: secondaryMeta?.isLabOverridden
                 ? "Lab override"
-                : `Ed25519 #${secondaryMeta?.nonce ?? "—"}`,
+                : `ML-DSA-44 #${secondaryMeta?.nonce ?? "—"}`,
             },
           ].map((item) => {
             const fresh = item.reading?.isFresh ?? false;
+            const outlier = item.reading?.isOutlier ?? false;
             const hasTs = Boolean(item.reading && item.reading.timestamp > 0);
             return (
               <div
                 key={item.title}
-                className="rounded-xl border border-border-subtle bg-bg-sunken px-3 py-2.5"
+                className={`rounded-xl border px-2.5 py-2.5 ${
+                  outlier
+                    ? "border-warning-border bg-warning-subtle"
+                    : "border-border-subtle bg-bg-sunken"
+                }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-semibold text-text-primary">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="truncate text-[11px] font-semibold text-text-primary">
                     {item.title}
                   </span>
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
-                      fresh ? "bg-success-solid" : "bg-danger-solid"
+                      outlier
+                        ? "bg-warning-solid"
+                        : fresh
+                          ? "bg-success-solid"
+                          : "bg-danger-solid"
                     }`}
-                    title={fresh ? "Fresh (<900s)" : "Stale or missing"}
+                    title={
+                      outlier
+                        ? "Outlier pruned by quorum"
+                        : fresh
+                          ? "Fresh within configured window"
+                          : "Stale or missing"
+                    }
                   />
                 </div>
-                <div className="mt-1 font-mono text-sm font-semibold text-text-primary tabular">
+                <div className="mt-1 font-mono text-xs font-semibold text-text-primary tabular">
                   {item.reading && item.reading.normalizedPrice > 0n
                     ? formatPrice8(item.reading.normalizedPrice, asset)
                     : "—"}
                 </div>
-                <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[11px] text-text-muted tabular">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock size={11} strokeWidth={1.75} absoluteStrokeWidth />
+                <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[10px] text-text-muted tabular">
+                  <span className="inline-flex items-center gap-0.5">
+                    <Clock size={10} strokeWidth={1.75} absoluteStrokeWidth />
                     <span>
                       {hasTs && item.reading
                         ? formatAge(item.reading.ageSecs)
                         : "Missing"}
                     </span>
                   </span>
-                  <span className="truncate">{item.badge}</span>
+                  <span className="truncate">
+                    {outlier ? "Pruned" : item.badge}
+                  </span>
                 </div>
               </div>
             );
