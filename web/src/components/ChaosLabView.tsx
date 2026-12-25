@@ -39,6 +39,7 @@ import {
 } from "@/lib/soroban";
 import { BorderBeam, NumberTicker, SpotlightCard } from "./ui/TelemetryPrimitives";
 import { MarketOracleChart } from "./MarketOracleChart";
+import { Protocol30LiveVerifier } from "./Protocol30LiveVerifier";
 
 export interface SimulationProofResult {
   asset: SupportedAsset;
@@ -81,6 +82,7 @@ interface ChaosLabViewProps {
   snapshot: GuardSnapshot | null;
   secondaryMeta: SecondaryOracleMeta | null;
   history: HistoricalPricePoint[];
+  nowSecs: number;
   loadingChain: boolean;
   walletConnected: boolean;
   busyAction: string | null;
@@ -101,6 +103,7 @@ export function ChaosLabView({
   snapshot,
   secondaryMeta,
   history,
+  nowSecs,
   loadingChain,
   walletConnected,
   busyAction,
@@ -246,8 +249,10 @@ export function ChaosLabView({
             </button>
           </div>
           <p className="relative mt-2 text-xs leading-relaxed text-text-secondary">
-            Protocol 30 Testnet · Inject +15% on-chain. Guard #5 and Market #15 reverts are simulation-verified against live state.
-            Clear the override to restore the Ed25519 feed, with automatic cleanup on error.
+            Protocol 30 Testnet · Injects +15% on-chain: on a 3/3 quorum, Tier 1
+            prunes the outlier (2/3 healthy, zero downtime); on 2-feed
+            divergence, Tier 2 halts Guard #5 &amp; Market #15. Automatically
+            clears back to the CAP-87 ML-DSA-44 / Ed25519 feed.
           </p>
           <div className="relative mt-4 grid gap-3 lg:grid-cols-2">
             <div className="rounded-lg border border-border-subtle bg-bg-surface p-4">
@@ -376,6 +381,13 @@ export function ChaosLabView({
         secondaryMeta={secondaryMeta}
         loading={loadingChain}
         compact
+      />
+
+      {/* Interactive Zero-Gas Protocol 30 Verifiers (Historical Expiry + CAP-87 PQ Key) */}
+      <Protocol30LiveVerifier
+        asset={asset}
+        snapshot={snapshot}
+        nowSecs={nowSecs}
       />
 
       {/* Main 2-column Lab Workbench */}

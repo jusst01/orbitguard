@@ -16,9 +16,12 @@ import {
   type HistoricalPricePoint,
   type MarketRecord,
   type SecondaryOracleMeta,
+  getRedstoneReading,
   getReflectorReading,
   getSecondaryReading,
 } from "@/lib/soroban";
+
+export type AttackPreviewMode = "none" | "prune1" | "halt2";
 
 interface MarketOracleChartProps {
   asset: SupportedAsset;
@@ -29,7 +32,7 @@ interface MarketOracleChartProps {
   loading?: boolean;
   compact?: boolean;
   onOpenChaosLab?: (asset: SupportedAsset) => void;
-  onPreviewChange?: (active: boolean) => void;
+  onPreviewChange?: (mode: AttackPreviewMode) => void;
 }
 
 function price8ToFloat(p: bigint): number {
@@ -61,19 +64,20 @@ export function MarketOracleChart({
   onOpenChaosLab,
   onPreviewChange,
 }: MarketOracleChartProps) {
-  const [previewSpoof, setPreviewSpoof] = useState(false);
+  const [previewMode, setPreviewMode] = useState<AttackPreviewMode>("none");
   useEffect(() => {
-    onPreviewChange?.(previewSpoof);
-  }, [previewSpoof, onPreviewChange]);
+    onPreviewChange?.(previewMode);
+  }, [previewMode, onPreviewChange]);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   // Reset interactive what-if toggle & hover when switching market or asset
   useEffect(() => {
-    setPreviewSpoof(false);
+    setPreviewMode("none");
     setHoverIdx(null);
   }, [asset, market?.id]);
 
   const reflectorReading = getReflectorReading(snapshot);
+  const redstoneReading = getRedstoneReading(snapshot);
   const secondaryReading = getSecondaryReading(snapshot);
 
   // Build chronological series strictly from live on-chain Reflector SEP-40 history
@@ -108,7 +112,11 @@ export function MarketOracleChart({
     latestPoint?.price ??
     (reflectorReading ? price8ToFloat(reflectorReading.normalizedPrice) : 0);
 
-  // Determine live secondary oracle price (or what-if +15% spoof preview)
+  // Determine live RedStone + Bellmark PQ oracle prices (or 2-tier attack preview)
+  const liveRedstoneVal =
+    redstoneReading && redstoneReading.normalizedPrice > 0n
+      ? price8ToFloat(redstoneReading.normalizedPrice)
+      : latestSpotVal;
   const liveSecondaryVal =
     secondaryReading && secondaryReading.normalizedPrice > 0n
       ? price8ToFloat(secondaryReading.normalizedPrice)
@@ -120,10 +128,23 @@ export function MarketOracleChart({
   const isLiveJumpFault = Boolean(
     snapshot && !snapshot.healthy && snapshot.errorCode === 6
   );
-  const effectiveSpoofActive = isLiveDeviationFault || previewSpoof;
+  const isLivePruned = Boolean(
+    snapshot && snapshot.healthy && snapshot.prunedCount > 0
+  );
+  const isPruneState =
+    !isLiveDeviationFault && (previewMode === "prune1" || (previewMode === "none" && isLivePruned));
+  const isHaltState =
+    isLiveDeviationFault || previewMode === "halt2";
+  const effectiveSpoofActive = isPruneState || isHaltState;
+
+  const displayedRedstoneVal =
+    !isLiveDeviationFault && previewMode === "halt2"
+      ? latestSpotVal * 0.88
+      : liveRedstoneVal;
+
   const displayedSecondaryVal = isLiveDeviationFault
     ? liveSecondaryVal
-    : previewSpoof
+    : previewMode === "prune1" || previewMode === "halt2"
       ? latestSpotVal * 1.15
       : liveSecondaryVal;
 
@@ -178,6 +199,10 @@ export function MarketOracleChart({
       minV = Math.min(minV, p.price * (1 - cf));
       maxV = Math.max(maxV, p.price * (1 + cf));
     }
+    if (displayedRedstoneVal > 0) {
+      minV = Math.min(minV, displayedRedstoneVal);
+      maxV = Math.max(maxV, displayedRedstoneVal);
+    }
     if (displayedSecondaryVal > 0) {
       minV = Math.min(minV, displayedSecondaryVal);
       maxV = Math.max(maxV, displayedSecondaryVal);
@@ -224,7 +249,7 @@ export function MarketOracleChart({
       yTicks: ticks,
       corridorFactor: cf,
     };
-  }, [points, displayedSecondaryVal, strikeVal, latestSpotVal, market, asset]);
+  }, [points, displayedRedstoneVal, displayedSecondaryVal, strikeVal, latestSpotVal, market, asset]);
 
   const toX = (idx: number) => {
     if (points.length <= 1) return PAD.left + plotW * 0.5;
@@ -288,17 +313,31 @@ export function MarketOracleChart({
   const lastX = points.length > 0 ? toX(points.length - 1) : PAD.left;
   const lastReflectorY =
     latestSpotVal > 0 ? toY(latestSpotVal) : PAD.top + plotH / 2;
-  const secondaryX = Math.min(PAD.left + plotW - 4, lastX + 12);
+  const redstoneX = Math.min(PAD.left + plotW - 10, lastX + 6);
+  const redstoneY =
+    displayedRedstoneVal > 0 ? toY(displayedRedstoneVal) : lastReflectorY;
+  const redstoneOutlier =
+    isHaltState || Boolean(redstoneReading?.isOutlier && previewMode === "none");
+  const secondaryX = Math.min(PAD.left + plotW - 4, lastX + 14);
   const secondaryY =
     displayedSecondaryVal > 0 ? toY(displayedSecondaryVal) : lastReflectorY;
   const strikeY = strikeInRange ? toY(strikeVal) : null;
 
-  const isBreach = displayedSpreadBps > GUARD_PARAMS.maxDeviationBps;
+  const isBreach = isHaltState || (!isPruneState && displayedSpreadBps > GUARD_PARAMS.maxDeviationBps);
   const breachSign = displayedSecondaryVal >= latestSpotVal ? "+" : "−";
-  const breachLabel = `${
-    previewSpoof && !isLiveDeviationFault ? "PREVIEW: " : ""
-  }BREACH ${breachSign}${displayedSpreadBps}bps (#15)`;
-  const breachBadgeW = Math.max(166, Math.round(breachLabel.length * 6.45) + 18);
+  const badgeLabel = isHaltState
+    ? `${previewMode === "halt2" && !isLiveDeviationFault ? "PREVIEW · " : ""}TIER 2: CIRCUIT HALT (#5 / #15)`
+    : isPruneState
+      ? `${previewMode === "prune1" && !isLivePruned ? "PREVIEW · " : ""}TIER 1: OUTLIER PRUNED (2/3 HEALTHY)`
+      : `BREACH ${breachSign}${displayedSpreadBps}bps (#15)`;
+  const showOverlayBadge = isHaltState || isPruneState || isBreach;
+  const badgeColor = isHaltState || (isBreach && !isPruneState)
+    ? "var(--color-danger-solid)"
+    : "var(--color-warning-solid)";
+  const badgeTextColor = isHaltState || (isBreach && !isPruneState)
+    ? "var(--color-text-on-accent)"
+    : "var(--color-neutral-900)";
+  const breachBadgeW = Math.max(198, Math.round(badgeLabel.length * 6.2) + 18);
   const breachBadgeX = Math.max(
     PAD.left + 6,
     Math.min(PAD.left + plotW - breachBadgeW - 6, secondaryX - breachBadgeW - 10)
@@ -350,30 +389,45 @@ export function MarketOracleChart({
           </p>
         </div>
 
-        {/* Interactive What-If Attack Overlay Toggle */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Interactive 2-Tier Defense Preview Controls */}
+        <div className="flex flex-wrap items-center gap-1.5">
           {!isLiveDeviationFault ? (
-            <button
-              type="button"
-              onClick={() => setPreviewSpoof((v) => !v)}
-              aria-pressed={previewSpoof}
-              className={`pressable inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
-                previewSpoof
-                  ? "border-danger-border bg-danger-subtle text-danger-text"
-                  : "border-border-default bg-bg-surface text-text-secondary hover:border-border-strong hover:text-text-primary"
-              }`}
-            >
-              <Flame size={13} strokeWidth={2} absoluteStrokeWidth />
-              <span>
-                {previewSpoof
-                  ? "Hide +15% Attack Preview"
-                  : "Preview +15% Attack"}
-              </span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewMode((m) => (m === "prune1" ? "none" : "prune1"))
+                }
+                aria-pressed={previewMode === "prune1"}
+                className={`pressable inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
+                  previewMode === "prune1"
+                    ? "border-warning-border bg-warning-subtle text-warning-text"
+                    : "border-border-default bg-bg-surface text-text-secondary hover:border-border-strong hover:text-text-primary"
+                }`}
+              >
+                <ShieldCheck size={12} strokeWidth={2} absoluteStrokeWidth />
+                <span>Tier 1: +15% Pruned</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewMode((m) => (m === "halt2" ? "none" : "halt2"))
+                }
+                aria-pressed={previewMode === "halt2"}
+                className={`pressable inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
+                  previewMode === "halt2"
+                    ? "border-danger-border bg-danger-subtle text-danger-text"
+                    : "border-border-default bg-bg-surface text-text-secondary hover:border-border-strong hover:text-text-primary"
+                }`}
+              >
+                <Flame size={12} strokeWidth={2} absoluteStrokeWidth />
+                <span>Tier 2: Halt #15</span>
+              </button>
+            </>
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-danger-border bg-danger-subtle px-2.5 py-1.5 text-xs font-semibold text-danger-text">
               <ShieldAlert size={13} strokeWidth={2} absoluteStrokeWidth />
-              <span>Live On-Chain Spoof Detected</span>
+              <span>Live On-Chain Divergence Detected</span>
             </span>
           )}
         </div>
@@ -429,28 +483,32 @@ export function MarketOracleChart({
         ) : null}
         <div>
           <div className="text-[11px] font-medium text-text-muted">
-            {previewSpoof && !isLiveDeviationFault
-              ? "What-If Spread"
-              : "Secondary Feed Status"}
+            {previewMode !== "none" && !isLiveDeviationFault
+              ? "2-Tier Guard Preview"
+              : "3-Feed Guard Status"}
           </div>
           <div
             className={`mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-semibold tabular ${
-              isBreach || isLiveJumpFault
+              isHaltState || isLiveJumpFault
                 ? "text-danger-text"
-                : !snapshot
-                  ? "text-text-muted"
-                  : snapshot.healthy
-                    ? "text-success-text"
-                    : "text-warning-text"
+                : isPruneState
+                  ? "text-warning-text"
+                  : !snapshot
+                    ? "text-text-muted"
+                    : snapshot.healthy
+                      ? "text-success-text"
+                      : "text-warning-text"
             }`}
           >
-            {isBreach ? (
+            {isHaltState ? (
               <>
                 <ShieldAlert size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>
-                  {breachSign}
-                  {displayedSpreadBps} bps · BLOCKED
-                </span>
+                <span>HALTED (#5/#15)</span>
+              </>
+            ) : isPruneState ? (
+              <>
+                <ShieldCheck size={13} strokeWidth={2} absoluteStrokeWidth />
+                <span>OUTLIER PRUNED (2/3)</span>
               </>
             ) : isLiveJumpFault ? (
               <>
@@ -465,7 +523,7 @@ export function MarketOracleChart({
             ) : snapshot.healthy ? (
               <>
                 <ShieldCheck size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>{displayedSpreadBps} bps · Locked</span>
+                <span>{snapshot.freshCount}/{snapshot.totalFeeds} · {snapshot.spreadBps} bps</span>
               </>
             ) : (
               <>
@@ -649,7 +707,36 @@ export function MarketOracleChart({
               />
             ) : null}
 
-            {/* Secondary Oracle Live / Attack Violation Vector */}
+            {/* RedStone MultiFeed Adapter Live / Divergence Diamond */}
+            {latestSpotVal > 0 && displayedRedstoneVal > 0 ? (
+              <g>
+                <line
+                  x1={lastX}
+                  y1={lastReflectorY}
+                  x2={redstoneX}
+                  y2={redstoneY}
+                  stroke={
+                    redstoneOutlier
+                      ? "var(--color-danger-solid)"
+                      : "var(--color-accent-solid)"
+                  }
+                  strokeWidth={redstoneOutlier ? 2 : 1.5}
+                  strokeDasharray={redstoneOutlier ? "3 2" : undefined}
+                />
+                <polygon
+                  points={`${redstoneX},${redstoneY - 5.5} ${redstoneX + 5.5},${redstoneY} ${redstoneX},${redstoneY + 5.5} ${redstoneX - 5.5},${redstoneY}`}
+                  fill={
+                    redstoneOutlier
+                      ? "var(--color-danger-solid)"
+                      : "var(--color-accent-solid)"
+                  }
+                  stroke="var(--color-bg-surface)"
+                  strokeWidth={1.75}
+                />
+              </g>
+            ) : null}
+
+            {/* Bellmark CAP-87 PQ Oracle Live / 2-Tier Attack Vector */}
             {latestSpotVal > 0 && displayedSecondaryVal > 0 ? (
               <g>
                 <line
@@ -658,26 +745,30 @@ export function MarketOracleChart({
                   x2={secondaryX}
                   y2={secondaryY}
                   stroke={
-                    isBreach
+                    isHaltState
                       ? "var(--color-danger-solid)"
-                      : "var(--color-success-solid)"
+                      : isPruneState
+                        ? "var(--color-warning-solid)"
+                        : "var(--color-success-solid)"
                   }
-                  strokeWidth={isBreach ? 2 : 1.5}
-                  strokeDasharray={isBreach ? "3 2" : undefined}
+                  strokeWidth={showOverlayBadge ? 2 : 1.5}
+                  strokeDasharray={showOverlayBadge ? "3 2" : undefined}
                 />
                 <circle
                   cx={secondaryX}
                   cy={secondaryY}
-                  r={isBreach ? 5.5 : 4.5}
+                  r={showOverlayBadge ? 5.5 : 4.5}
                   fill={
-                    isBreach
+                    isHaltState
                       ? "var(--color-danger-solid)"
-                      : "var(--color-success-solid)"
+                      : isPruneState
+                        ? "var(--color-warning-solid)"
+                        : "var(--color-success-solid)"
                   }
                   stroke="var(--color-bg-surface)"
                   strokeWidth={2}
                 />
-                {isBreach ? (
+                {showOverlayBadge ? (
                   <g>
                     <rect
                       x={breachBadgeX}
@@ -685,18 +776,18 @@ export function MarketOracleChart({
                       width={breachBadgeW}
                       height={22}
                       rx={5}
-                      fill="var(--color-danger-solid)"
+                      fill={badgeColor}
                     />
                     <text
                       x={breachBadgeX + breachBadgeW / 2}
                       y={breachBadgeY + 14.5}
                       textAnchor="middle"
-                      fill="var(--color-text-on-accent)"
+                      fill={badgeTextColor}
                       fontSize={10}
-                      fontWeight={600}
+                      fontWeight={700}
                       fontFamily="var(--font-mono)"
                     >
-                      {breachLabel}
+                      {badgeLabel}
                     </text>
                   </g>
                 ) : null}
@@ -741,6 +832,14 @@ export function MarketOracleChart({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
+              className={`h-2 w-2 rotate-45 ${
+                redstoneOutlier ? "bg-danger-solid" : "bg-accent-solid"
+              }`}
+            />
+            <span>RedStone Adapter (◆)</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
               className="h-2.5 w-3.5 rounded-xs border"
               style={{
                 backgroundColor: "var(--chart-corridor-fill)",
@@ -752,7 +851,11 @@ export function MarketOracleChart({
           <span className="inline-flex items-center gap-1.5">
             <span
               className={`h-2 w-2 rounded-full ${
-                isBreach ? "bg-danger-solid" : "bg-success-solid"
+                isHaltState
+                  ? "bg-danger-solid"
+                  : isPruneState
+                    ? "bg-warning-solid"
+                    : "bg-success-solid"
               }`}
             />
             <span>

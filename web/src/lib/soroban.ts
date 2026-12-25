@@ -11,6 +11,7 @@ import {
 } from "@stellar/stellar-sdk";
 import {
   CONTRACTS,
+  GUARD_PARAMS,
   STELLAR_CONFIG,
   type SupportedAsset,
   decodeContractError,
@@ -211,13 +212,10 @@ export async function getLatestLedgerInfo(): Promise<{
   };
 }
 
-export async function inspectFeeds(
-  asset: SupportedAsset
-): Promise<GuardSnapshot> {
-  const raw = (await simulateRead(CONTRACTS.oracleGuard, "inspect_feeds", [
-    nativeToScVal(asset, { type: "symbol" }),
-  ])) as Record<string, unknown>;
-
+function parseGuardSnapshot(
+  asset: SupportedAsset,
+  raw: Record<string, unknown>
+): GuardSnapshot {
   const rawReadings = Array.isArray(raw?.readings)
     ? (raw.readings as Record<string, unknown>[])
     : [];
@@ -251,6 +249,131 @@ export async function inspectFeeds(
     errorCode: toNumber(raw?.error_code),
     ledgerTimestamp: toNumber(raw?.ledger_timestamp),
     readings,
+  };
+}
+
+export async function inspectFeeds(
+  asset: SupportedAsset
+): Promise<GuardSnapshot> {
+  const raw = (await simulateRead(CONTRACTS.oracleGuard, "inspect_feeds", [
+    nativeToScVal(asset, { type: "symbol" }),
+  ])) as Record<string, unknown>;
+
+  return parseGuardSnapshot(asset, raw);
+}
+
+export async function inspectFeedsAt(
+  asset: SupportedAsset,
+  targetTimestamp: number
+): Promise<GuardSnapshot> {
+  const ts = BigInt(Math.max(0, Math.floor(targetTimestamp)));
+  const raw = (await simulateRead(CONTRACTS.oracleGuard, "inspect_feeds_at", [
+    nativeToScVal(asset, { type: "symbol" }),
+    nativeToScVal(ts, { type: "u64" }),
+  ])) as Record<string, unknown>;
+
+  return parseGuardSnapshot(asset, raw);
+}
+
+export async function simulateGuardedPriceAt(
+  asset: SupportedAsset,
+  targetTimestamp: number
+): Promise<
+  | {
+      ok: true;
+      price: bigint;
+      spreadBps: number;
+      freshCount: number;
+      timestamp: number;
+    }
+  | {
+      ok: false;
+      code?: number;
+      name?: string;
+      friendly: string;
+      raw: string;
+    }
+> {
+  try {
+    const ts = BigInt(Math.max(0, Math.floor(targetTimestamp)));
+    const raw = (await simulateRead(
+      CONTRACTS.oracleGuard,
+      "get_guarded_price_at",
+      [
+        nativeToScVal(asset, { type: "symbol" }),
+        nativeToScVal(ts, { type: "u64" }),
+      ]
+    )) as Record<string, unknown>;
+
+    return {
+      ok: true,
+      price: toBigInt(raw?.price),
+      spreadBps: toNumber(raw?.spread_bps),
+      freshCount: toNumber(raw?.fresh_count),
+      timestamp: toNumber(raw?.timestamp),
+    };
+  } catch (err) {
+    const decoded = decodeContractError(err, "guard");
+    return {
+      ok: false,
+      code: decoded.code,
+      name: decoded.name,
+      friendly: decoded.friendly,
+      raw: decoded.raw,
+    };
+  }
+}
+
+export interface PqSignerInfo {
+  configured: boolean;
+  byteLength: number;
+  hexPreview: string;
+  sha256Hex: string | null;
+  expectedSha256Hex: string;
+  matchesManifest: boolean;
+}
+
+export async function getSecondaryPqSigner(): Promise<PqSignerInfo> {
+  const raw = await simulateRead(CONTRACTS.secondaryOracle, "pq_signer", []);
+  const expectedSha256Hex = GUARD_PARAMS.pqSignerPubkeySha256;
+  if (!(raw instanceof Uint8Array) || raw.length === 0) {
+    return {
+      configured: false,
+      byteLength: 0,
+      hexPreview: "",
+      sha256Hex: null,
+      expectedSha256Hex,
+      matchesManifest: false,
+    };
+  }
+
+  let fullHex = "";
+  for (let i = 0; i < raw.length; i++) {
+    fullHex += raw[i].toString(16).padStart(2, "0");
+  }
+  const hexPreview =
+    fullHex.length > 32
+      ? `${fullHex.slice(0, 16)}…${fullHex.slice(-16)}`
+      : fullHex;
+
+  let sha256Hex: string | null = null;
+  if (typeof globalThis.crypto?.subtle?.digest === "function") {
+    const buf = new Uint8Array(raw.byteLength);
+    buf.set(raw);
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", buf);
+    const digestBytes = new Uint8Array(digest);
+    sha256Hex = Array.from(digestBytes)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  return {
+    configured: true,
+    byteLength: raw.byteLength,
+    hexPreview,
+    sha256Hex,
+    expectedSha256Hex,
+    matchesManifest: sha256Hex === expectedSha256Hex,
   };
 }
 

@@ -37,7 +37,7 @@ Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` hea
 | Claim | Exact Proof |
 |---|---|
 | **4 live V3 contracts with ~30d TTLs** | Verified via `pnpm --dir web check:rpc` and `deployments/testnet.json` |
-| **Zero-setup Judge Wallet & live Chaos Lab** | Web app: Connect Wallet → 1-Click Testnet Judge Wallet (Friendbot) → Chaos Lab guided +15% proof |
+| **Zero-setup Judge Wallet, 3-Feed 2-Tier Chart & live Chaos Lab** | Web app: live 3-feed chart (`Reflector` + `RedStone Adapter ◆` + `Bellmark CAP-87 PQ`) with `Tier 1: +15% Pruned (2/3 healthy)` vs `Tier 2: Halt #15` previews, 1-Click Testnet Judge Wallet (Friendbot), 60s Express launcher, and zero-gas Protocol 30 RPC verifiers (`pq_signer()` SHA-256 inspector + `inspect_feeds_at` + live `GuardError #7`) |
 | **3 open 14-day two-sided markets** | `#2 XLM` ([TX](https://stellar.expert/explorer/testnet/tx/c704bd3a6ba6ec73c4867e65b8563639e1427ca6af5f6e4214b2ce7845f1193f)) · `#3 ETH` ([TX](https://stellar.expert/explorer/testnet/tx/fad379539ffcff8cb650852673323f9013c2565de3d7112cf0767678011435d3)) · `#4 BTC` ([TX](https://stellar.expert/explorer/testnet/tx/630c8f39228932533b0559fe203f1e15119d4d7e393474b8658399488acfd25d)) |
 
 ### Code Quality & Empirical Evidence (20 pts)

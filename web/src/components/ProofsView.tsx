@@ -328,6 +328,28 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
         </div>
       </section>
 
+      {/* Live Protocol 30 Interactive Checks Summary */}
+      <section className="rounded-2xl border border-accent-border bg-accent-subtle px-5 py-4 text-xs text-accent-text">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-semibold text-text-primary">
+            Live Zero-Gas Protocol 30 RPC Verifiers (in Chaos Lab)
+          </div>
+          <span className="font-mono text-[11px] font-semibold text-accent-text">
+            No wallet required
+          </span>
+        </div>
+        <p className="mt-1 leading-[1.5] text-text-secondary">
+          Verify Bellmark V3&apos;s anchored{" "}
+          <code className="font-mono text-text-primary">pq_signer()</code>{" "}
+          (<strong className="text-text-primary">1,312-byte CAP-87 ML-DSA-44</strong>{" "}
+          key SHA-256 checked in-browser), query{" "}
+          <code className="font-mono text-text-primary">inspect_feeds_at</code>{" "}
+          historical expiry snapshots, and trigger{" "}
+          <code className="font-mono text-text-primary">GuardError #7</code>{" "}
+          (FIX-2 future/zero timestamp rejection) directly from Stellar RPC.
+        </p>
+      </section>
+
       {/* 30-Day Empirical Replay Evidence Table */}
       <section className="surface-card rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

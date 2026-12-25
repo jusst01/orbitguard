@@ -402,6 +402,7 @@ a:focus-visible {
 
 .telemetry-signal { color: var(--color-accent-text); }
 .telemetry-signal[data-tone="breach"] { color: var(--color-danger-text); }
+.telemetry-signal[data-tone="pruned"] { color: var(--color-warning-text); }
 
 @property --telemetry-angle {
   syntax: "<angle>";
@@ -436,6 +437,7 @@ a:focus-visible {
 }
 
 .telemetry-flow[data-tone="breach"] .telemetry-gate { fill: var(--color-danger-subtle); }
+.telemetry-flow[data-tone="pruned"] .telemetry-gate { fill: var(--color-warning-subtle); }
 .telemetry-state { fill: currentColor; font-family: var(--font-mono); }
 .telemetry-flow path { fill: none; stroke: var(--color-border-strong); stroke-width: 2; }
 .telemetry-flow .telemetry-arrow,

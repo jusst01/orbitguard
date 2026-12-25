@@ -3,7 +3,7 @@
 import type { ComponentPropsWithoutRef } from "react";
 
 type Decoration = { className?: string };
-type Signal = Decoration & { tone?: "healthy" | "breach" };
+type Signal = Decoration & { tone?: "healthy" | "pruned" | "breach" };
 
 export function SpotlightCard({ className = "", onPointerMove, ...props }: ComponentPropsWithoutRef<"div">) {
   return (
@@ -46,28 +46,43 @@ export function ArchitecturalGrid({ className = "" }: Decoration) {
   );
 }
 
-const feeds = ["Reflector", "3-Exchange"];
+const feeds = ["Reflector", "RedStone", "Bellmark PQ"];
 
 export function AnimatedBeamFlow({ tone = "healthy", className = "" }: Signal) {
   const blocked = tone === "breach";
-  const status = blocked ? "Blocked #5 / #15" : "Escrow open";
+  const pruned = tone === "pruned";
+  const status = blocked
+    ? "Blocked #5 / #15"
+    : pruned
+      ? "2/3 Pruned · Open"
+      : "3/3 · Escrow open";
+  const ys = [26, 72, 118];
   return (
     <svg
       role="img"
-      aria-label={`Reflector and 3-Exchange → oracle-guard ±200 bps → prediction-market escrow. ${status}`}
+      aria-label={`Reflector, RedStone, and Bellmark PQ → oracle-guard ±200 bps → prediction-market escrow. ${status}`}
       className={`telemetry-signal telemetry-flow ${className}`}
       data-tone={tone}
       viewBox="0 0 600 144"
     >
       {feeds.map((feed, index) => {
-        const y = index === 0 ? 38 : 106;
+        const y = ys[index];
         const route = `M132 ${y} C174 ${y} 164 72 212 72`;
+        const isIsolated = pruned && index === 2;
         return (
           <g key={feed}>
-            <rect x="4" y={y - 22} width="128" height="44" rx="10" />
-            <text x="68" y={y + 5}>{feed}</text>
-            <path d={route} />
-            <path d={route} className="telemetry-packet" pathLength="100" />
+            <rect x="4" y={y - 16} width="128" height="32" rx="8" />
+            <text x="68" y={y + 4.5} style={{ fontSize: "13px" }}>
+              {feed}
+            </text>
+            <path
+              d={route}
+              strokeDasharray={isIsolated ? "4 4" : undefined}
+              style={isIsolated ? { opacity: 0.45 } : undefined}
+            />
+            {!isIsolated ? (
+              <path d={route} className="telemetry-packet" pathLength="100" />
+            ) : null}
           </g>
         );
       })}
@@ -89,7 +104,9 @@ export function AnimatedBeamFlow({ tone = "healthy", className = "" }: Signal) {
       )}
       <rect x="430" y="36" width="166" height="72" rx="12" />
       <text x="513" y="66">prediction-market</text>
-      <text className="telemetry-state" x="513" y="89">{status}</text>
+      <text className="telemetry-state" x="513" y="89" style={{ fontSize: "13.5px" }}>
+        {status}
+      </text>
     </svg>
   );
 }

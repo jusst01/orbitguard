@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "suite": "Bellmark V3 Deterministic Property Invariant Fuzz (Node BigInt Mirror)",
   "honestScopeNote": "Pure Node 22 BigInt mirror of Bellmark V3 contract math (deterministic PRNG seed 0xBE113030). Native Rust proptest against Soroban host functions is tracked separately in Blackboard task BM-2612-003.",
-  "generatedAt": "2026-12-25T13:20:34.228Z",
+  "generatedAt": "2026-12-25T13:48:01.324Z",
   "seed": "0xBE113030",
   "reproduceCommand": "node scripts/fuzz-invariants-10k.mjs",
   "totals": {

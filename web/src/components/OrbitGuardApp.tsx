@@ -588,15 +588,24 @@ export function BellmarkApp() {
           txHash: res.hash,
           detail: `Secondary feed set to ${formatPrice8(price8, selectedAsset)} (ts ${ts}).`,
         });
-        pushToast({
-          tone: "warning",
-          title: `${label} submitted on-chain`,
-          detail:
-            "Circuit breaker active — verifying live Guard (#5/#4) & Market (#15/#14) reverts.",
-          txHash: res.hash,
-        });
         const refreshed = await refreshChainData();
         await refreshWalletBalance(activeW.publicKey);
+        const atkSnap = refreshed?.nextSnaps?.[selectedAsset];
+        if (atkSnap && atkSnap.healthy && atkSnap.prunedCount > 0) {
+          pushToast({
+            tone: "info",
+            title: `Tier 1: Outlier Pruned (${atkSnap.freshCount}/${atkSnap.totalFeeds} Healthy)`,
+            detail: `${label} isolated cleanly (pruned=${atkSnap.prunedCount}, inlier spread ${atkSnap.spreadBps} bps) — markets stayed operational.`,
+            txHash: res.hash,
+          });
+        } else {
+          pushToast({
+            tone: "warning",
+            title: `Tier 2: Circuit Breaker Active (#${atkSnap?.errorCode ?? 5})`,
+            detail: `${label} tripped Guard/Market circuit breaker — verifying live fail-closed reverts.`,
+            txHash: res.hash,
+          });
+        }
         await runDualSimulation(
           selectedAsset,
           refreshed?.recentMarkets ?? markets,
@@ -695,12 +704,12 @@ export function BellmarkApp() {
         status: "confirmed",
         txHash: res.hash,
         detail:
-          "Reverted secondary-oracle back to independent Ed25519 signed feed.",
+          "Reverted secondary-oracle back to independent CAP-87 ML-DSA-44 / Ed25519 signed feed.",
       });
       pushToast({
         tone: "success",
         title: `${selectedAsset} Lab Override cleared`,
-        detail: "Secondary Oracle restored to persistent Ed25519 storage.",
+        detail: "Secondary Oracle restored to persistent CAP-87 ML-DSA-44 / Ed25519 storage.",
         txHash: res.hash,
       });
       const refreshed = await refreshChainData();
@@ -1300,6 +1309,10 @@ export function BellmarkApp() {
             onQuickSyncXlm={async () => {
               await handleSyncMatchReflector("XLM");
             }}
+            onLaunchExpressDemo={() => {
+              setActiveTab("markets");
+              setCreateModalOpen(true);
+            }}
             busyAction={busyAction}
           />
         ) : null}
@@ -1350,6 +1363,7 @@ export function BellmarkApp() {
             snapshot={activeSnapshot}
             secondaryMeta={activeSecondaryMeta}
             history={activeHistory}
+            nowSecs={nowSecs}
             loadingChain={loadingChain}
             walletConnected={wallet !== null}
             busyAction={busyAction}

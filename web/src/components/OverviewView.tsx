@@ -30,7 +30,7 @@ import {
 import { formatAge } from "@/lib/format";
 import replayReport from "@/data/replay-report.json";
 import type { WorkspaceTab } from "./Header";
-import { MarketOracleChart } from "./MarketOracleChart";
+import { type AttackPreviewMode, MarketOracleChart } from "./MarketOracleChart";
 import {
   AnimatedBeamFlow, ArchitecturalGrid, BorderBeam, NumberTicker, SpotlightCard,
 } from "./ui/TelemetryPrimitives";
@@ -48,6 +48,7 @@ interface OverviewViewProps {
   onOpenChaosLabForAsset: (asset: SupportedAsset) => void;
   onConnectJudgeWallet: () => Promise<void>;
   onQuickSyncXlm: () => Promise<void>;
+  onLaunchExpressDemo: () => void;
   busyAction: string | null;
 }
 
@@ -97,13 +98,19 @@ export function OverviewView({
   onOpenChaosLabForAsset,
   onConnectJudgeWallet,
   onQuickSyncXlm,
+  onLaunchExpressDemo,
   busyAction,
 }: OverviewViewProps) {
   const [heroAsset, setHeroAsset] = useState<SupportedAsset>("XLM");
 
   const xlmSnap = snapshotsByAsset.XLM ?? null;
-  const [previewSpoof, setPreviewSpoof] = useState(false);
-  const tone = previewSpoof || xlmSnap?.healthy === false ? "breach" : "healthy";
+  const [previewMode, setPreviewMode] = useState<AttackPreviewMode>("none");
+  const tone: "healthy" | "pruned" | "breach" =
+    previewMode === "halt2" || xlmSnap?.healthy === false
+      ? "breach"
+      : previewMode === "prune1" || (xlmSnap?.prunedCount ?? 0) > 0
+        ? "pruned"
+        : "healthy";
   const spread = xlmSnap?.spreadBps;
   const ceiling = GUARD_PARAMS.maxDeviationBps;
   const heroSnap = snapshotsByAsset[heroAsset] ?? null;
@@ -155,26 +162,25 @@ export function OverviewView({
             </div>
 
             <h1 className="mt-4 text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-text-primary sm:text-4xl">
-              Post-quantum, multi-oracle guarded markets on Stellar Protocol 30.
+              Binary options that can&apos;t be rugged by a bad oracle tick or late settlement.
             </h1>
 
             <p className="mt-4 max-w-[60ch] text-base leading-[1.6] text-text-secondary">
-              Single-oracle prediction markets carry two wipeout risks: a
-              spoofed tick settles the pool wrong, and spot-time settlement lets
-              callers game expiry.{" "}
               <strong className="font-semibold text-text-primary">
                 Bellmark
               </strong>{" "}
-              (ex-OrbitGuard) places a 3-feed Soroban circuit breaker (
+              guards Native XLM prediction markets on Stellar Protocol 30 with a
+              reusable 6-line Soroban SDK (
               <code className="font-mono text-sm text-text-primary">
                 oracle-guard
               </code>
-              ) across Reflector SEP-40, a live RedStone MultiFeed adapter, and
-              our native{" "}
+              ): Reflector SEP-40, a live RedStone MultiFeed adapter, and our
+              native{" "}
               <strong className="font-semibold text-text-primary">
                 CAP-87 ML-DSA-44
               </strong>{" "}
-              post-quantum feed — settling strictly at historical{" "}
+              post-quantum feed — pruning single-feed spoofs and settling
+              strictly at historical{" "}
               <code className="font-mono text-sm text-text-primary">
                 expiry_time
               </code>
@@ -221,14 +227,37 @@ export function OverviewView({
           {/* Real-time Protocol Metrics Strip */}
           <div className="relative mt-6 space-y-3">
             <div className="relative overflow-hidden rounded-xl border border-border-subtle bg-bg-surface p-4">
-              {(previewSpoof || xlmSnap) && <BorderBeam tone={tone} />}
+              {(previewMode !== "none" || xlmSnap) && <BorderBeam tone={tone} />}
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
                 <h2>Oracle Guard</h2>
-                <span aria-live="polite" className={tone === "breach" ? "text-danger-text" : xlmSnap ? "text-success-text" : "text-text-muted"}>
-                  {previewSpoof ? `${heroAsset} +15% · Preview` : !xlmSnap ? "Checking…" : xlmSnap.healthy ? "XLM · Healthy" : "XLM · Tripped"}
+                <span
+                  aria-live="polite"
+                  className={
+                    tone === "breach"
+                      ? "text-danger-text"
+                      : tone === "pruned"
+                        ? "text-warning-text"
+                        : xlmSnap
+                          ? "text-success-text"
+                          : "text-text-muted"
+                  }
+                >
+                  {previewMode === "halt2"
+                    ? `${heroAsset} · Tier 2 Halted (#5/#15)`
+                    : previewMode === "prune1"
+                      ? `${heroAsset} · Tier 1 Outlier Pruned (2/3)`
+                      : !xlmSnap
+                        ? "Checking…"
+                        : xlmSnap.healthy
+                          ? xlmSnap.prunedCount > 0
+                            ? "XLM · Tier 1 Pruned (2/3)"
+                            : "XLM · 3/3 Healthy"
+                          : "XLM · Tier 2 Halted (#5/#15)"}
                 </span>
               </div>
-              {(previewSpoof || xlmSnap) && <AnimatedBeamFlow tone={tone} className="my-3 w-full" />}
+              {(previewMode !== "none" || xlmSnap) && (
+                <AnimatedBeamFlow tone={tone} className="my-3 w-full" />
+              )}
               <div className="mt-2 flex flex-wrap justify-between gap-1 font-mono text-xs text-text-secondary">
                 <span>Live XLM spread</span>
                 <span>{spread == null ? "—" : <NumberTicker value={spread} />} / {ceiling} bps</span>
@@ -307,7 +336,7 @@ export function OverviewView({
                   onClick={() => onNavigate("proofs")}
                   className="font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
                 >
-                  Audit 7 Contract IDs &amp; Replay Proofs →
+                  Audit 7 Contracts, 12k Fuzz &amp; Security Report →
                 </button>
               )}
             </div>
@@ -317,7 +346,7 @@ export function OverviewView({
         <SpotlightCard className="flex min-w-0 flex-col gap-3 rounded-2xl p-2 sm:p-4 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <span className="font-mono text-xs font-semibold uppercase tracking-[0.05em] text-text-muted">
-              Live On-Chain Instrument · Try &ldquo;Preview +15% Attack&rdquo;
+              Live 3-Feed On-Chain Instrument · Test Tier 1 Prune vs Tier 2 Halt
             </span>
             <div className="inline-flex rounded-lg border border-border-subtle bg-bg-sunken p-0.5">
               {SUPPORTED_ASSETS.map((sym) => {
@@ -348,7 +377,7 @@ export function OverviewView({
             loading={loadingChain}
             compact
             onOpenChaosLab={onOpenChaosLabForAsset}
-            onPreviewChange={setPreviewSpoof}
+            onPreviewChange={setPreviewMode}
           />
 
           {/* Live 3-Feed Quorum & 4-Invariant Matrix */}
@@ -527,8 +556,8 @@ export function OverviewView({
           {[
             {
               step: "Step 1",
-              title: "Inspect live dual-feed quorum",
-              body: "View 20 on-chain Reflector SEP-40 records vs our independent 3-exchange Ed25519 feed inside the ±200 bps corridor.",
+              title: "Inspect live 3-feed PQ quorum",
+              body: "View Reflector SEP-40, RedStone MultiFeed adapter, and our CAP-87 ML-DSA-44 feed inside the ±200 bps corridor.",
               action: "Open Markets",
               tab: "markets" as WorkspaceTab,
             },
@@ -536,8 +565,8 @@ export function OverviewView({
               step: "Step 2",
               title: "Trade or deploy 60s Express",
               body: "Bet directly on funded XLM/ETH/BTC pools or launch a 60s Express binary option for an instant end-to-end lifecycle.",
-              action: "Trade or Create",
-              tab: "markets" as WorkspaceTab,
+              action: "Launch 60s Express",
+              onClick: onLaunchExpressDemo,
             },
             {
               step: "Step 3",
@@ -571,7 +600,7 @@ export function OverviewView({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate(item.tab)}
+                onClick={() => ("onClick" in item && item.onClick ? item.onClick() : onNavigate(item.tab!))}
                 className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-text hover:underline"
               >
                 <span>{item.action}</span>
