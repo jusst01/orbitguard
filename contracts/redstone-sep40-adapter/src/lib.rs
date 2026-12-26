@@ -29,9 +29,12 @@ pub const MAX_CHECKPOINTS_PER_ASSET: u32 = 512;
 /// Settlement-window guarantee (M1): an expiry floor stays available from
 /// this adapter provided (a) `checkpoint(asset)` is called at least once per
 /// source history window (~5.4 h observed; hourly keeper cadence
-/// recommended, well inside the window) so every distinct source record is
-/// captured before the source evicts it, and (b) settlement happens before
-/// 512 newer distinct records have been checkpointed for that asset.
+/// recommended, well inside the window) — each call merges the *entire*
+/// source history window plus the live head into the ring, so records
+/// published between keeper calls (including a pre-expiry record followed
+/// by a post-expiry head) are captured, not just the newest one — and
+/// (b) settlement happens before 512 newer distinct records have been
+/// checkpointed for that asset.
 /// `price`/`lastprice` never write storage, so read-only SEP-40 callers
 /// (oracle-guard simulations and settlement) keep a read-only footprint
 /// against this contract.
@@ -180,6 +183,62 @@ impl RedStoneSep40AdapterContract {
         true
     }
 
+    /// Merge candidate records (any order, e.g. the full source history
+    /// window plus head) into the ring: sorted by timestamp, first-seen
+    /// wins per second (an existing checkpoint is never rewritten), late
+    /// records older than the ring head are inserted at their position,
+    /// and only the newest `cap` seconds are retained. Returns true when
+    /// storage changed. This is what makes the checkpoint cadence guarantee
+    /// complete: a pre-expiry record B published between keeper calls is
+    /// captured by the next call even when the head has already moved to a
+    /// post-expiry record C.
+    fn merge_checkpoints(ring: &mut Vec<PriceData>, candidates: &Vec<PriceData>, cap: u32) -> bool {
+        if cap == 0 {
+            return false;
+        }
+        // Insertion-sort candidates ascending by timestamp (window is small).
+        let mut sorted: Vec<PriceData> = Vec::new(ring.env());
+        for i in 0..candidates.len() {
+            let pd = candidates.get(i).unwrap();
+            if pd.price <= 0 {
+                continue;
+            }
+            let mut pos = sorted.len();
+            while pos > 0 && sorted.get(pos - 1).unwrap().timestamp > pd.timestamp {
+                pos -= 1;
+            }
+            sorted.insert(pos, pd);
+        }
+        let mut changed = false;
+        for i in 0..sorted.len() {
+            let pd = sorted.get(i).unwrap();
+            // Binary-search-free scan: ring is capped at 512.
+            let mut pos = ring.len();
+            let mut duplicate = false;
+            for j in 0..ring.len() {
+                let existing = ring.get(j).unwrap();
+                if existing.timestamp == pd.timestamp {
+                    duplicate = true;
+                    break;
+                }
+                if existing.timestamp > pd.timestamp {
+                    pos = j;
+                    break;
+                }
+            }
+            if duplicate {
+                continue;
+            }
+            ring.insert(pos, pd);
+            changed = true;
+        }
+        while ring.len() > cap {
+            ring.remove(0);
+            changed = true;
+        }
+        changed
+    }
+
     fn source_history(
         env: &Env,
         asset: &Asset,
@@ -240,33 +299,44 @@ impl RedStoneSep40AdapterContract {
     /// the call, or `None` for an unsupported asset / no valid record.
     pub fn checkpoint(env: Env, asset: Asset) -> Option<PriceData> {
         let sym = Self::asset_symbol(&asset)?;
-        // Prefer the live head; fall back to the newest valid history record
-        // so a malformed head record cannot block checkpointing (LOW-1).
-        let mut candidate: Option<PriceData> = None;
+        // Merge the ENTIRE source history window plus the live head, not
+        // just the head: records published between keeper calls (e.g. a
+        // pre-expiry record followed by a post-expiry head) must be
+        // captured before the source evicts them (Astra M1 completeness).
+        // Malformed records are skipped by conversion (LOW-1).
+        let mut candidates: Vec<PriceData> = Vec::new(&env);
+        if let Some((_, history)) = Self::source_history(&env, &asset) {
+            for i in 0..history.len() {
+                if let Some(pd) = Self::convert(&env, &history.get(i).unwrap()) {
+                    candidates.push_back(pd);
+                }
+            }
+        }
         if let (Some(feed), Some(multi)) =
             (Self::feed_id(&env, &asset), Self::load_multi_feed(&env))
         {
             let client = RedStoneMultiFeedClient::new(&env, &multi);
             if let Ok(Ok(record)) = client.try_read_price_data_for_feed(&feed) {
-                candidate = Self::convert(&env, &record);
-            }
-        }
-        if candidate.is_none() {
-            if let Some((_, history)) = Self::source_history(&env, &asset) {
-                candidate = Self::newest_valid(&env, &history, u64::MAX);
+                if let Some(pd) = Self::convert(&env, &record) {
+                    candidates.push_back(pd);
+                }
             }
         }
         let mut ring = Self::load_checkpoints(&env, &sym);
-        if let Some(pd) = candidate {
-            if Self::append_checkpoint(&mut ring, pd, MAX_CHECKPOINTS_PER_ASSET) {
-                let key = DataKey::Checkpoints(sym.clone());
+        let changed =
+            Self::merge_checkpoints(&mut ring, &candidates, MAX_CHECKPOINTS_PER_ASSET);
+        if !ring.is_empty() {
+            let key = DataKey::Checkpoints(sym.clone());
+            if changed {
                 env.storage().persistent().set(&key, &ring);
-                env.storage().persistent().extend_ttl(
-                    &key,
-                    PERSISTENT_BUMP_THRESHOLD,
-                    PERSISTENT_BUMP_AMOUNT,
-                );
             }
+            // Retention is TTL-bound as well as count-bound: refresh the
+            // ring TTL on every checkpoint call, even when nothing changed.
+            env.storage().persistent().extend_ttl(
+                &key,
+                PERSISTENT_BUMP_THRESHOLD,
+                PERSISTENT_BUMP_AMOUNT,
+            );
         }
         Self::bump_instance(&env);
         ring.last()

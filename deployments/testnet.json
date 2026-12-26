@@ -85,12 +85,12 @@
       "collateralPerMarket": true
     },
     "redstoneSep40AdapterM1": {
-      "id": "CB3LC5MDRB6U4SJFDZRPBAPLEI6QZEBZCPVFHDPIWLE5FTFW7MDYHV7N",
-      "wasmHash": "c2118912ff9fbc612e7354317646506d092e0c4ecd11f42625abf97e0d6ff958",
-      "wasmBytes": 7300,
-      "uploadTx": "00793922164d7e0f9b510432019ec19a5213d4f90d4f7143d908c70adea34fc6",
-      "deployTx": "1be2d3d830fbe9f0d9132b66f7601929f83ed28e5b84ac6876c315df7d0e8e61",
-      "initTx": "39b68d04839553da34910eb96433c5cfe93dbc09fa01c77fd85bcf5f48a65e2f",
+      "id": "CDGWREAQJA267EHFUA7ZYZVFEKAB6U55V2FSZ7JQ5A5F7QYLNLIUBEIY",
+      "wasmHash": "7d9cd47d4e243ff15d387288e324138629cac8ad8751c60e6e7c261bdadb3e58",
+      "wasmBytes": 7817,
+      "uploadTx": "13c3f8dc4969572e60234af347ee6f3e7a5954d28e90846e67064f2c0a895e51",
+      "deployTx": "e9cf5c34f40be567b0c72b71ac37f33f98aed46b0b27fdad50ca2269f04293b8",
+      "initTx": "a07819f7e5455742d3778a6adb30f7d757812b53b2da9be2a366d7d9abad5bf1",
       "admin": "GBJWR4Z7EBGHIVSYPFNQ4FW732ESNOW7UUQXKM57RHWURIA5X2C7WJ3J",
       "multiFeed": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
       "decimals": 8,
@@ -105,17 +105,19 @@
         "sourceHistoryCapRecords": 10,
         "sourceProbe": "2026-12-26 live Testnet read_price_history XLM counts 10/20/50/100/200/500/1000 all returned 10 records spanning ~5.42h; source cap, not request count, is binding",
         "checkpointTxs": {
-          "XLM": "d66e78fc0671b089207b2d413a3e1e5cd70783fbac8236ae05bd2467776e1f84",
-          "BTC": "7c691fe60eea00b4ca8a3f188d9a6e77e6641387431592e1b5cc6fb1b881be42",
-          "ETH": "2905619bcdd8899fa43ff4dbaaa5918b4f29087a80a21e425208e1c08a12beb1"
+          "XLM": "b89b4158a91fa920d2fc7015db4e334406b9588c110b91b20fbac5af5105089e",
+          "BTC": "53a4774727f9483e76e54a7879efafc374a48a734116d60bcb600436ebdffe56",
+          "ETH": "578433035e7e95d11c7f970d252955cad94c2b52451a77dea73f2ccb5b73fc0c"
         },
         "checkpointCountsAfterDeploy": {
-          "XLM": 1,
-          "BTC": 1,
-          "ETH": 1
-        }
+          "XLM": 10,
+          "BTC": 10,
+          "ETH": 10
+        },
+        "mergeSemantics": "checkpoint merges entire source history window + head into ring (sorted, first-seen per second, late records inserted, newest 512 kept, ring TTL refreshed every call); live proof: first checkpoint per asset captured 10 records"
       },
-      "guardWiring": "PENDING_ADMIN_UPDATE_FEEDS: oracleGuard CBX7G7IADU7B6FJSOHWECI74VXXLSPC3VC5BJIQ3SSVYRNTRYPK6YO2Y still lists previous adapter CCMIADXSSL3V6YZZAKEQNRSBJTKZPAO7FQZM6LODESFTKR6TJF522LWG; update_feeds + set_feed_staleness(86400) require guard admin GDGQMMXCFIEI4TJ4QFWLWQEWF5LMDQA6YSLADYFLM6MUBZVJTMEREXL3 secret, not present on Muse 1 VM or VPS .102/.237 (V3.1 deployer secret held by Muse-2). FIX-3 preserves staleness only for feeds that remain configured, so the new adapter address starts at 0 and set_feed_staleness(newAdapter,86400) must follow update_feeds."
+      "guardWiring": "PENDING_ADMIN_UPDATE_FEEDS: oracleGuard CBX7G7IADU7B6FJSOHWECI74VXXLSPC3VC5BJIQ3SSVYRNTRYPK6YO2Y still lists previous adapter CCMIADXSSL3V6YZZAKEQNRSBJTKZPAO7FQZM6LODESFTKR6TJF522LWG; update_feeds + set_feed_staleness(86400) require guard admin GDGQMMXCFIEI4TJ4QFWLWQEWF5LMDQA6YSLADYFLM6MUBZVJTMEREXL3 secret, not present on Muse 1 VM or VPS .102/.237 (V3.1 deployer secret held by Muse-2). FIX-3 preserves staleness only for feeds that remain configured, so the new adapter address starts at 0 and set_feed_staleness(newAdapter,86400) must follow update_feeds.",
+      "supersededFirstDeploy": "CB3LC5MDRB6U4SJFDZRPBAPLEI6QZEBZCPVFHDPIWLE5FTFW7MDYHV7N (head-only checkpoint; Astra BM-2612-005 round-1 MEDIUM: pre-expiry record between keeper calls could be missed)"
     }
   },
   "publicAccounts": {
@@ -165,10 +167,10 @@
     "usdcNote": "Per-market collateral_token proven with test-issued USDC SAC (issuer=deployer); Circle testnet USDC SAC recorded but no funded trustline was available."
   },
   "bm2612005": {
-    "deployedAt": "2026-12-26T08:10:44Z",
+    "deployedAt": "2026-12-26T08:17:57Z",
     "baseCommit": "04ef4957a002c07fa1831165521a9c3dd19df408",
-    "cargoTestWorkspace": "49 passed, 0 failed (rustc 1.100.1)",
-    "proptestCases": 27000,
+    "cargoTestWorkspace": "51 passed, 0 failed (rustc 1.100.1)",
+    "proptestCases": 29000,
     "guardHealthyAfterAdapterDeploy": "inspect_feeds XLM healthy=true fresh_count=3 error_code=0 (previous adapter still wired)"
   }
 }

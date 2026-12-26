@@ -304,3 +304,69 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn m1_checkpoint_merges_full_window_abc_scenario() {
+    // Astra BM-2612-005 round-1 criterion: keeper checkpoints A; source then
+    // publishes B before expiry and C after expiry before the next keeper
+    // call. The next checkpoint must capture B from the history window even
+    // though the head is already C, and price(expiry) must stay B after the
+    // source window slides past B.
+    let env = Env::default();
+    let (mock, adapter) = m1_setup(&env);
+    let xlm = Asset::Other(Symbol::new(&env, "XLM"));
+    let expiry = M1_EXPIRY_TS + 7_200;
+    mock.push(&10_000_000u128, &M1_EXPIRY_TS); // A
+    adapter.checkpoint(&xlm);
+    mock.push(&11_000_000u128, &(expiry - 1_800)); // B, pre-expiry
+    mock.push(&12_000_000u128, &(expiry + 1_800)); // C, post-expiry head
+    adapter.checkpoint(&xlm);
+    assert_eq!(adapter.checkpoint_count(&xlm), 3);
+    // Slide the 10-record source window far past B.
+    for i in 1..=25u64 {
+        mock.push(&(12_000_000u128 + i as u128), &(expiry + 1_800 + i * 3_600));
+    }
+    assert_eq!(
+        adapter.price(&xlm, &expiry),
+        Some(PriceData { price: 11_000_000, timestamp: expiry - 1_800 })
+    );
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(2000))]
+    #[test]
+    fn proptest_merge_checkpoints_invariants(
+        stamps in proptest::collection::vec(0u64..1_000_000u64, 0..64),
+        cap in 1u32..32u32,
+    ) {
+        let env = Env::default();
+        let mut ring: Vec<PriceData> = Vec::new(&env);
+        // Merge in two arbitrary batches; invariants must hold after each.
+        let mid = stamps.len() / 2;
+        for batch in [&stamps[..mid], &stamps[mid..]] {
+            let mut candidates: Vec<PriceData> = Vec::new(&env);
+            for ts in batch.iter() {
+                candidates.push_back(PriceData { price: 1, timestamp: *ts });
+            }
+            let before: Vec<PriceData> = ring.clone();
+            RedStoneSep40AdapterContract::merge_checkpoints(&mut ring, &candidates, cap);
+            proptest::prop_assert!(ring.len() <= cap);
+            for i in 1..ring.len() {
+                proptest::prop_assert!(
+                    ring.get(i - 1).unwrap().timestamp < ring.get(i).unwrap().timestamp
+                );
+            }
+            // First-seen wins: any pre-existing second still present keeps
+            // its original price (all prices are 1 here, so check presence
+            // is never duplicated instead).
+            for i in 0..before.len() {
+                let ts = before.get(i).unwrap().timestamp;
+                let mut seen = 0;
+                for j in 0..ring.len() {
+                    if ring.get(j).unwrap().timestamp == ts { seen += 1; }
+                }
+                proptest::prop_assert!(seen <= 1);
+            }
+        }
+    }
+}
