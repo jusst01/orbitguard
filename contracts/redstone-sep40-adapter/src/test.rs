@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use super::*;
-use soroban_sdk::{contract, contractimpl, testutils::Address as _, vec, Env, Symbol};
+use soroban_sdk::{contract, contractimpl, contracttype, testutils::Address as _, vec, Env, Symbol};
 
 #[contract]
 pub struct MockMultiFeed;
@@ -116,6 +116,191 @@ proptest::proptest! {
         if let Some(pd) = r {
             proptest::prop_assert!(pd.price > 0);
             proptest::prop_assert!(pd.timestamp <= target);
+        }
+    }
+}
+
+// --- BM-2612-005 / Astra M1 regression: source history capped at 10 ---
+
+#[contract]
+pub struct MockCappedMultiFeed;
+
+#[contracttype]
+#[derive(Clone)]
+enum MockKey {
+    Records,
+}
+
+#[contractimpl]
+impl MockCappedMultiFeed {
+    pub fn push(env: Env, price: u128, timestamp_secs: u64) {
+        let mut records: Vec<RedStonePriceData> = env
+            .storage()
+            .instance()
+            .get(&MockKey::Records)
+            .unwrap_or_else(|| Vec::new(&env));
+        records.push_back(RedStonePriceData {
+            price: U256::from_u128(&env, price),
+            package_timestamp: timestamp_secs * 1_000,
+            write_timestamp: timestamp_secs * 1_000 + 1_000,
+        });
+        env.storage().instance().set(&MockKey::Records, &records);
+    }
+
+    pub fn read_price_data_for_feed(env: Env, _feed_id: String) -> RedStonePriceData {
+        let records: Vec<RedStonePriceData> = env
+            .storage()
+            .instance()
+            .get(&MockKey::Records)
+            .unwrap_or_else(|| Vec::new(&env));
+        records.last().unwrap()
+    }
+
+    /// Mimics the live RedStone MultiFeed: never returns more than 10
+    /// records, however large `count` is (probed 2026-12-26).
+    pub fn read_price_history(env: Env, _feed_id: String, count: u32) -> Vec<RedStonePriceData> {
+        let records: Vec<RedStonePriceData> = env
+            .storage()
+            .instance()
+            .get(&MockKey::Records)
+            .unwrap_or_else(|| Vec::new(&env));
+        let take = core::cmp::min(core::cmp::min(count, SOURCE_HISTORY_CAP), records.len());
+        let mut out: Vec<RedStonePriceData> = Vec::new(&env);
+        for i in (records.len() - take)..records.len() {
+            out.push_back(records.get(i).unwrap());
+        }
+        out
+    }
+}
+
+const M1_EXPIRY_TS: u64 = 1_797_600_000;
+const M1_EXPIRY_PRICE: i128 = 10_000_000;
+
+fn m1_setup(env: &Env) -> (MockCappedMultiFeedClient<'_>, RedStoneSep40AdapterContractClient<'_>) {
+    env.mock_all_auths();
+    let admin = Address::generate(env);
+    let multi_id = env.register(MockCappedMultiFeed, ());
+    let adapter_id = env.register(RedStoneSep40AdapterContract, ());
+    let adapter = RedStoneSep40AdapterContractClient::new(env, &adapter_id);
+    adapter.init(&admin, &multi_id);
+    (MockCappedMultiFeedClient::new(env, &multi_id), adapter)
+}
+
+#[test]
+fn m1_nine_updates_after_expiry_still_in_source_window() {
+    // Astra boundary case 1: expiry + 9 newer records = 10, exactly the
+    // source cap, so the expiry floor is still visible without checkpoints.
+    let env = Env::default();
+    let (mock, adapter) = m1_setup(&env);
+    let xlm = Asset::Other(Symbol::new(&env, "XLM"));
+    mock.push(&(M1_EXPIRY_PRICE as u128), &M1_EXPIRY_TS);
+    for i in 1..=9u64 {
+        mock.push(&(M1_EXPIRY_PRICE as u128 + i as u128), &(M1_EXPIRY_TS + i * 3_600));
+    }
+    assert_eq!(adapter.checkpoint_count(&xlm), 0);
+    assert_eq!(
+        adapter.price(&xlm, &M1_EXPIRY_TS),
+        Some(PriceData { price: M1_EXPIRY_PRICE, timestamp: M1_EXPIRY_TS })
+    );
+}
+
+#[test]
+fn m1_ten_plus_updates_after_expiry_needs_checkpoint() {
+    // Astra boundary case 2: expiry + 10 newer records evicts the expiry
+    // sample from the 10-record source window. Without a checkpoint the
+    // adapter floor is gone (the original M1); with a checkpoint captured
+    // before eviction it survives arbitrarily many later updates.
+    let env = Env::default();
+    let (mock, adapter) = m1_setup(&env);
+    let xlm = Asset::Other(Symbol::new(&env, "XLM"));
+    mock.push(&(M1_EXPIRY_PRICE as u128), &M1_EXPIRY_TS);
+    assert_eq!(
+        adapter.checkpoint(&xlm),
+        Some(PriceData { price: M1_EXPIRY_PRICE, timestamp: M1_EXPIRY_TS })
+    );
+    for i in 1..=25u64 {
+        mock.push(&(M1_EXPIRY_PRICE as u128 + i as u128), &(M1_EXPIRY_TS + i * 3_600));
+    }
+    // Checkpointed adapter: expiry floor intact after 25 post-expiry updates.
+    assert_eq!(
+        adapter.price(&xlm, &M1_EXPIRY_TS),
+        Some(PriceData { price: M1_EXPIRY_PRICE, timestamp: M1_EXPIRY_TS })
+    );
+    // Fresh adapter over the same source, no checkpoints: floor is gone,
+    // proving the source cap (not the request count) is the binding limit.
+    let admin2 = Address::generate(&env);
+    let adapter2_id = env.register(RedStoneSep40AdapterContract, ());
+    let adapter2 = RedStoneSep40AdapterContractClient::new(&env, &adapter2_id);
+    adapter2.init(&admin2, &mock.address);
+    assert_eq!(adapter2.price(&xlm, &M1_EXPIRY_TS), None);
+}
+
+#[test]
+fn m1_checkpoint_cadence_preserves_early_floor() {
+    // Hourly-cadence keeper: checkpoint after every distinct source record.
+    // After 15 records the source window holds only the newest 10, yet the
+    // floor at record 3 remains available from the checkpoint ring.
+    let env = Env::default();
+    let (mock, adapter) = m1_setup(&env);
+    let xlm = Asset::Other(Symbol::new(&env, "XLM"));
+    for i in 0..15u64 {
+        mock.push(&(M1_EXPIRY_PRICE as u128 + i as u128), &(M1_EXPIRY_TS + i * 3_600));
+        adapter.checkpoint(&xlm);
+    }
+    assert_eq!(adapter.checkpoint_count(&xlm), 15);
+    assert_eq!(
+        adapter.price(&xlm, &(M1_EXPIRY_TS + 2 * 3_600 + 60)),
+        Some(PriceData { price: M1_EXPIRY_PRICE + 2, timestamp: M1_EXPIRY_TS + 2 * 3_600 })
+    );
+    assert_eq!(
+        adapter.latest_checkpoint(&xlm),
+        Some(PriceData { price: M1_EXPIRY_PRICE + 14, timestamp: M1_EXPIRY_TS + 14 * 3_600 })
+    );
+}
+
+#[test]
+fn m1_checkpoint_idempotent_first_seen_wins() {
+    let env = Env::default();
+    let (mock, adapter) = m1_setup(&env);
+    let xlm = Asset::Other(Symbol::new(&env, "XLM"));
+    mock.push(&(M1_EXPIRY_PRICE as u128), &M1_EXPIRY_TS);
+    adapter.checkpoint(&xlm);
+    adapter.checkpoint(&xlm);
+    assert_eq!(adapter.checkpoint_count(&xlm), 1);
+    // Same timestamp, different price: captured floor cannot be rewritten.
+    mock.push(&99_000_000u128, &M1_EXPIRY_TS);
+    assert_eq!(
+        adapter.checkpoint(&xlm),
+        Some(PriceData { price: M1_EXPIRY_PRICE, timestamp: M1_EXPIRY_TS })
+    );
+    assert_eq!(adapter.checkpoint_count(&xlm), 1);
+    // Unsupported asset: no checkpoint, no count.
+    let doge = Asset::Other(Symbol::new(&env, "DOGE"));
+    assert_eq!(adapter.checkpoint(&doge), None);
+    assert_eq!(adapter.checkpoint_count(&doge), 0);
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(2000))]
+    #[test]
+    fn proptest_append_checkpoint_ring_invariants(
+        stamps in proptest::collection::vec(0u64..1_000_000u64, 0..64),
+        cap in 1u32..32u32,
+    ) {
+        let env = Env::default();
+        let mut ring: Vec<PriceData> = Vec::new(&env);
+        for ts in stamps.iter() {
+            RedStoneSep40AdapterContract::append_checkpoint(
+                &mut ring,
+                PriceData { price: 1, timestamp: *ts },
+                cap,
+            );
+            proptest::prop_assert!(ring.len() <= cap);
+            for i in 1..ring.len() {
+                proptest::prop_assert!(
+                    ring.get(i - 1).unwrap().timestamp < ring.get(i).unwrap().timestamp
+                );
+            }
         }
     }
 }

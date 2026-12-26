@@ -1,6 +1,6 @@
 {
   "baseCommit": "8e1bb28229435a8e32c5e401eb7b56a89d11a3b9",
-  "generatedAt": "2026-12-25T15:08:57Z",
+  "generatedAt": "2026-12-26T08:10:44Z",
   "honestScopeNote": "Native Rust proptest crate (dev-dependency of contracts/oracle-guard) driving real cross-contract SEP-40 reads from three mock feeds through oracle-guard inspect_feeds / get_guarded_price on the Soroban test host. This is the native suite tracked in BM-2612-003; it does not replace the Node BigInt mirror (evidence/fuzz-math-10k.json). Contract lib code is unchanged from main 8e1bb28; only test code, the proptest dev-dependency, and Cargo.lock were added.",
   "reproduceCommand": "cargo test --workspace proptest_ -- --nocapture",
   "reproducibleBuild": {
@@ -32,7 +32,7 @@
     "fetchHashVerified": "c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846",
     "method": "publish_hash direct contract invoke (registry CLI binary cannot connect RPC through this environment proxy: client error Connect); wasm already on-chain from deploy upload"
   },
-  "suite": "Bellmark V3.1 Native Rust proptest across 4 contracts (BM-2612-004)",
+  "suite": "Bellmark V3.1 + BM-2612-005 M1 checkpointing Native Rust proptest across 4 contracts",
   "suites": [
     {
       "cases": 3000,
@@ -93,6 +93,14 @@
       "name": "proptest_future_timestamp_always_rejected",
       "passed": 2000,
       "property": "LOW-2: signed prices with timestamp > ledger+60s always rejected InvalidPrice."
+    },
+    {
+      "cases": 2000,
+      "contract": "redstone-sep40-adapter",
+      "failed": 0,
+      "name": "proptest_append_checkpoint_ring_invariants",
+      "passed": 2000,
+      "property": "M1 checkpoint ring: length never exceeds cap and timestamps stay strictly ascending under arbitrary append sequences (first-seen wins, oldest evicted)."
     }
   ],
   "toolchain": {
@@ -103,12 +111,23 @@
   },
   "totals": {
     "allPassed": true,
-    "cases": 25000,
+    "cases": 27000,
     "failed": 0,
-    "passed": 25000
+    "passed": 27000
   },
   "workspaceTests": {
     "command": "cargo test --workspace",
-    "note": "Per-contract suites green after V3.1 changes; full workspace rerun recorded in final report."
+    "note": "BM-2612-005 rerun 2026-12-26 rustc 1.100.1: 49 passed, 0 failed (oracle-guard 15, prediction-market 12, redstone-sep40-adapter 8 incl. M1 9-update and 10+/25-update expiry regressions, secondary-oracle 14)."
+  },
+  "m1AdapterBuild": {
+    "command": "RUSTUP_TOOLCHAIN=1.100.1 stellar contract build --package redstone-sep40-adapter",
+    "contractIdTestnet": "CB3LC5MDRB6U4SJFDZRPBAPLEI6QZEBZCPVFHDPIWLE5FTFW7MDYHV7N",
+    "wasmBytes": 7300,
+    "wasmHashSha256": "c2118912ff9fbc612e7354317646506d092e0c4ecd11f42625abf97e0d6ff958",
+    "uploadTx": "00793922164d7e0f9b510432019ec19a5213d4f90d4f7143d908c70adea34fc6",
+    "deployTx": "1be2d3d830fbe9f0d9132b66f7601929f83ed28e5b84ac6876c315df7d0e8e61",
+    "initTx": "39b68d04839553da34910eb96433c5cfe93dbc09fa01c77fd85bcf5f48a65e2f",
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+    "stellarCli": "30.1.0 (91ab0ef30cfe5c01264433970f496d54fac70b7a)"
   }
 }

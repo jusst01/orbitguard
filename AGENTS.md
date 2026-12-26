@@ -13,7 +13,7 @@ Note: `package.json` lives in `web/`, not the repository root.
 ## Repository Layout
 
 - `crates/sep40/` — shared SEP-40 trait, `FeedReading` (`is_outlier`), `GuardSnapshot` (`pruned_count`), `GuardError` (`#1–#7`), `OracleGuardInterface` (`inspect_feeds_at`, `get_guarded_price_at`).
-- `contracts/redstone-sep40-adapter/` — wraps live RedStone Testnet MultiFeed (`CBIHT4...`) into SEP-40 (XLM/BTC/ETH, `U256 -> i128`, `ms -> s`, 10-record history floor).
+- `contracts/redstone-sep40-adapter/` — wraps live RedStone Testnet MultiFeed (`CBIHT4...`) into SEP-40 (XLM/BTC/ETH, `U256 -> i128`, `ms -> s`; source history is capped at 10 records by RedStone itself, so BM-2612-005 adds permissionless `checkpoint(asset)` persistent ring, 512/asset, hourly keeper cadence, merged into the `price` floor lookup).
 - `contracts/secondary-oracle/` — Protocol 30 **CAP-87 ML-DSA-44** + Ed25519 oracle, shared monotonic nonce, strictly monotonic timestamp (`FIX-1` `#8`), 64-snapshot ring buffer, atomic `disable_lab_mode()`.
 - `contracts/oracle-guard/` — 3-feed median, per-feed `max_staleness_secs`, outlier pruning, `FIX-2` (`InvalidTargetTimestamp` `#7`), `FIX-3` (preserve staleness on `update_feeds`).
 - `contracts/prediction-market/` — Native XLM SAC pari-mutuel binary options settling via `get_guarded_price_at(asset, expiry_time)`.
