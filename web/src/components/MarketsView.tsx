@@ -23,6 +23,7 @@ import {
   GUARD_PARAMS,
   SUPPORTED_ASSETS,
   type SupportedAsset,
+  collateralSymbolForToken,
   explorerTxUrl,
 } from "@/lib/contracts";
 import {
@@ -156,14 +157,15 @@ function phaseSortWeight(
 function calcClaimable(m: MarketRecord, pos: UserPosition | undefined): bigint {
   if (!pos || pos.claimed) return 0n;
   const total = m.yesPool + m.noPool;
+  const payoutPool = m.distributablePool > 0n ? m.distributablePool : total;
   if (m.status === "Refunded") {
     return pos.yesStake + pos.noStake;
   }
   if (m.status === "SettledYes" && pos.yesStake > 0n && m.yesPool > 0n) {
-    return (pos.yesStake * total) / m.yesPool;
+    return (pos.yesStake * payoutPool) / m.yesPool;
   }
   if (m.status === "SettledNo" && pos.noStake > 0n && m.noPool > 0n) {
-    return (pos.noStake * total) / m.noPool;
+    return (pos.noStake * payoutPool) / m.noPool;
   }
   return 0n;
 }
@@ -504,6 +506,7 @@ export function MarketsView({
                             : "Refunded (100% principal returned)"
                           : `Settled at ${formatPrice8(market.settlementPrice, market.asset)}`;
 
+              const mCollat = collateralSymbolForToken(market.collateralToken);
               return (
                 <SpotlightCard
                   key={market.id}
@@ -526,6 +529,15 @@ export function MarketsView({
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-text-primary">
                           <span className="font-mono">{market.asset}/USD</span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                              mCollat === "USDC"
+                                ? "bg-accent-subtle text-accent-text"
+                                : "bg-bg-sunken text-text-secondary"
+                            }`}
+                          >
+                            {mCollat}
+                          </span>
                           <span className="inline-flex items-center gap-1 text-text-secondary">
                             {market.isAbove ? (
                               <TrendingUp
@@ -589,7 +601,7 @@ export function MarketsView({
 
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-text-primary tabular">
-                        {formatXlm(total, 1)} XLM
+                        {formatXlm(total, 1)} {mCollat}
                       </span>
                       <PhaseBadge phase={phase} />
                     </div>
@@ -611,9 +623,18 @@ export function MarketsView({
             {/* Ticket Header */}
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs font-semibold text-text-muted tabular">
                     MARKET #{selectedMarket.id}
+                  </span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                      collateralSymbolForToken(selectedMarket.collateralToken) === "USDC"
+                        ? "bg-accent-subtle text-accent-text"
+                        : "bg-bg-sunken text-text-secondary"
+                    }`}
+                  >
+                    {collateralSymbolForToken(selectedMarket.collateralToken)} SAC
                   </span>
                   {selectedPhase ? <PhaseBadge phase={selectedPhase} /> : null}
                 </div>
@@ -840,6 +861,12 @@ export function MarketsView({
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between text-text-muted">
+                    <span>Settlement fee (0% on 1-sided refund)</span>
+                    <span className="font-mono tabular">
+                      {(selectedMarket.settlementFeeBps / 100 || 0.5).toFixed(2)}% ({(selectedMarket.keeperBountyBps / 100 || 0.25).toFixed(2)}% keeper)
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between text-text-muted">
                     <span>One-sided pool protection</span>
                     <span>100% auto-refund if opposing side = 0</span>
                   </div>
@@ -971,7 +998,7 @@ export function MarketsView({
                           ? "Settling via Oracle Guard…"
                           : assetSnap && !assetSnap.healthy
                             ? `Test Settlement Revert (Expect Error #${expectedMarketErrCode})`
-                            : "Settle Market via Oracle Guard"}
+                            : "Settle Market (+0.25% Keeper Bounty)"}
                       </span>
                     </button>
                     <p className="text-[11px] leading-[1.4] text-text-muted">
@@ -1076,8 +1103,24 @@ export function MarketsView({
                     selectedMarket.yesPool + selectedMarket.noPool,
                     2
                   )}{" "}
-                  XLM
+                  {collateralSymbolForToken(selectedMarket.collateralToken)}
                 </div>
+                {selectedMarket.keeperBountyPaid > 0n ||
+                selectedMarket.treasuryFeePaid > 0n ? (
+                  <div className="rounded-lg border border-border-subtle bg-bg-surface px-2.5 py-1.5 font-mono text-[10.5px] text-text-secondary tabular">
+                    Fee split ({selectedMarket.settlementFeeBps} bps): Keeper
+                    bounty{" "}
+                    <strong className="text-text-primary">
+                      {formatXlm(selectedMarket.keeperBountyPaid, 4)}{" "}
+                      {collateralSymbolForToken(selectedMarket.collateralToken)}
+                    </strong>{" "}
+                    · Treasury{" "}
+                    <strong className="text-text-primary">
+                      {formatXlm(selectedMarket.treasuryFeePaid, 4)}{" "}
+                      {collateralSymbolForToken(selectedMarket.collateralToken)}
+                    </strong>
+                  </div>
+                ) : null}
 
                 {selectedAsset ? (
                   <div className="space-y-2">
@@ -1153,24 +1196,49 @@ export function MarketsView({
                   <div className="flex flex-wrap items-center gap-3 border-t border-separator pt-2.5 font-mono text-[11px]">
                     <a
                       href={explorerTxUrl(
-                        "bd48a2c51fe607e23939e097fcf22c24e4aa5f54d223871d76c09c9d90a08982"
+                        "d1b9808e0745e4475dba0a5147826753235b2d9570b3c791f49e9333abe58a68"
                       )}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
                     >
-                      <span>Settle TX (bd48a2…8982)</span>
+                      <span>Settle TX (d1b980…8a68)</span>
                       <ExternalLink size={11} />
                     </a>
                     <a
                       href={explorerTxUrl(
-                        "85c3e9b7706bb03a86498f6be3cdec5eb31e8a4173a65a820a5b4ffad9bf28f4"
+                        "465a2cd09da7430496a4e484ef1a4b71d48e88925b8609cccbd9121211e4041d"
                       )}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
                     >
-                      <span>Claim TX (85c3e9…28f4)</span>
+                      <span>Claim TX (465a2c…041d)</span>
+                      <ExternalLink size={11} />
+                    </a>
+                  </div>
+                ) : selectedMarket.id === 5 ? (
+                  <div className="flex flex-wrap items-center gap-3 border-t border-separator pt-2.5 font-mono text-[11px]">
+                    <a
+                      href={explorerTxUrl(
+                        "0c67236f515d4788fce0d6d25874d01b76dee179e26ece6769cf6d657ea39264"
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
+                    >
+                      <span>USDC Settle TX (0c6723…9264)</span>
+                      <ExternalLink size={11} />
+                    </a>
+                    <a
+                      href={explorerTxUrl(
+                        "7b85c5765e35e7ddb8a1e2f732717982c8f8450529c89bb76a9f097f1316fec7"
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
+                    >
+                      <span>USDC Claim TX (7b85c5…fec7)</span>
                       <ExternalLink size={11} />
                     </a>
                   </div>

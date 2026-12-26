@@ -17,7 +17,9 @@ Note: `package.json` lives in `web/`, not the repository root.
 - `contracts/secondary-oracle/` — Protocol 30 **CAP-87 ML-DSA-44** + Ed25519 oracle, shared monotonic nonce, strictly monotonic timestamp (`FIX-1` `#8`), 64-snapshot ring buffer, atomic `disable_lab_mode()`.
 - `contracts/oracle-guard/` — 3-feed median, per-feed `max_staleness_secs`, outlier pruning, `FIX-2` (`InvalidTargetTimestamp` `#7`), `FIX-3` (preserve staleness on `update_feeds`).
 - `contracts/prediction-market/` — Native XLM SAC pari-mutuel binary options settling via `get_guarded_price_at(asset, expiry_time)`.
-- `scripts/fuzz-invariants-10k.mjs` — 12,000-case deterministic BigInt property invariant fuzz mirror (`evidence/fuzz-math-10k.json` + mirrored `web/src/data/fuzz-math-10k.json`).
+- `evidence/fuzz-report.json` — 25,000-case native Rust `proptest` across all 4 V3.1 contracts (mirrored to `web/src/data/fuzz-report.json`).
+- `scripts/fuzz-invariants-10k.mjs` — 12,000-case deterministic BigInt property invariant fuzz CI mirror (`evidence/fuzz-math-10k.json` + mirrored `web/src/data/fuzz-math-10k.json`).
+- `docs/MAINNET-READONLY-PLAN.md` — gated read-only Stellar Mainnet deployment runbook & ETH (Base) → XLM funding routes.
 - `scripts/replay-historical-30d.mjs` — reproducible 30-day multi-venue replay (`evidence/replay-report.json` + mirrored `web/src/data/replay-report.json`).
 - `docs/SECURITY-AUDIT.md` — internal Gemini Neon XHigh line-by-line review of the 5 core Rust files (`0 CRITICAL / 0 HIGH / 0 MEDIUM / 3 LOW / 4 INFO`).
 - `scripts/sync-secondary-oracle.mjs` — independent Kraken/Coinbase/Bitstamp relayer (supports `ORACLE_PQ_SEED_HEX` for ML-DSA-44 or `ORACLE_SIGNER_SECRET_HEX` for Ed25519).

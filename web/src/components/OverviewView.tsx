@@ -336,7 +336,7 @@ export function OverviewView({
                   onClick={() => onNavigate("proofs")}
                   className="font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
                 >
-                  Audit 7 Contracts, 12k Fuzz &amp; Security Report →
+                  Audit V3.1 Contracts, 25k Proptest &amp; Registry →
                 </button>
               )}
             </div>

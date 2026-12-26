@@ -9,7 +9,7 @@ export const STELLAR_CONFIG = {
   explorerBase: "https://stellar.expert/explorer/testnet",
   protocolVersion: 30,
   protocolCodename: "Bell",
-  deployedAt: "2026-12-24T01:17:05Z",
+  deployedAt: "2026-12-25T23:19:16Z",
 } as const;
 
 export const CONTRACTS = {
@@ -25,6 +25,11 @@ export const CONTRACTS = {
   xlmSac:
     process.env.NEXT_PUBLIC_XLM_SAC_ID ||
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  testUsdcSac:
+    process.env.NEXT_PUBLIC_TEST_USDC_SAC_ID ||
+    "CBTLGZ327PJRC7AVJCYBN53X6RSL44J4ITSAY2EJWYO5K5GNQR7KRLR2",
+  circleTestnetUsdcSac:
+    "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
   secondaryOracle:
     process.env.NEXT_PUBLIC_SECONDARY_ORACLE_ID ||
     "CBDN7BNLQXE4XY3UP7JCSLG32EJCWM76QMISS7ZI6UWFMAD3OABATEYM",
@@ -45,11 +50,30 @@ export const GUARD_PARAMS = {
   targetDecimals: 8,
   defaultGracePeriodSecs: 1800,
   minBetStroops: 1_000_000n,
+  settlementFeeBps: 50,
+  keeperBountyBps: 25,
+  treasuryFeeBps: 25,
+  maxSettlementFeeBps: 200,
+  registryPackage: "unverified/bellmark-oracle-guard@3.1.0",
+  registryPublishTx:
+    "f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c",
+  registryWasmHash:
+    "c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846",
   signerPubkeyHex:
     "2f0b3a211b4469558e729df48c1edaed933b3fd9e5e15fb3a15f294ec9a00f34",
   pqSignerPubkeySha256:
     "95687e61cc26635353b78f1b0c6e22d57f8c9ee933abb6cdcd9b764f4fae2ebf",
 } as const;
+
+export function collateralSymbolForToken(tokenId?: string): "USDC" | "XLM" {
+  if (
+    tokenId === CONTRACTS.testUsdcSac ||
+    tokenId === CONTRACTS.circleTestnetUsdcSac
+  ) {
+    return "USDC";
+  }
+  return "XLM";
+}
 
 export const SUPPORTED_ASSETS = ["XLM", "BTC", "ETH"] as const;
 export type SupportedAsset = (typeof SUPPORTED_ASSETS)[number];
@@ -71,66 +95,65 @@ export const CONTRACT_REGISTRY: ContractRegistryEntry[] = [
   {
     key: "predictionMarket",
     name: "prediction-market",
-    role: "Historical-Expiry Binary Options (V3)",
+    role: "Historical-Expiry Binary Options (V3.1)",
     id: CONTRACTS.predictionMarket,
     kind: "bellmark",
-    wasmBytes: 18839,
+    wasmBytes: 19454,
     wasmHash:
-      "0a7d30405572d24a062b4b61cd31abb623ec38c5bb8cbc1b3858741ae4406fd6",
+      "d8041ae9d612a42a19c5ff4e77f859f2c33a9193009e15254e263d8393436e74",
     deployTx:
-      "e3b8fb2c36a74d52d2c2ed338b54e144f441e6109fd66da368b8d5f32de8dd52",
+      "6f2d35d4e55ec2cda4dcc7bd77b23bca02bc8bc953368010f270336797cad53d",
     initTx:
-      "2ed8f99a9e0b230a6241d0c807dfcc215dba094558b5d031b452d93a9ae5e3e1",
+      "79559c2209fbfb6ae45011f5855935b54cb9cfebf9a6074a0e0ecb8a9e7796b5",
     summary:
-      "Zero-LP-risk XLM SAC escrow (0.1 XLM min stake) settling against historical expiry_time via get_guarded_price_at(), plus oracle-fault-gated 1,800s emergency refund (Error #17 blocks healthy griefing).",
+      "Per-market XLM/USDC SAC escrow (0.1 min stake), U256 overflow-safe mul_div claim math (M2), 50 bps settlement fee (25 bps keeper bounty / 25 bps treasury), historical expiry_time settlement, and Error #17 anti-griefing refund.",
   },
   {
     key: "oracleGuard",
     name: "oracle-guard",
-    role: "3-Feed Median, Outlier Pruning & Circuit Breaker (V3)",
+    role: "3-Feed Median, Outlier Pruning & Stellar Registry @3.1.0",
     id: CONTRACTS.oracleGuard,
     kind: "bellmark",
     wasmBytes: 17868,
     wasmHash:
       "c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846",
     deployTx:
-      "9f9cf59ddff9cbddfd40dff02394a0f05a5369ad8429b2d7b8118bf3e26a4d4f",
+      "178f71a2cb9fd202fe501f1846050aec68c745049e766542973212438954d889",
     initTx:
-      "571a46d1d4ac0bbbbccd800b6b468d066b02c749e3e3bcb7d149ccb754cce01d",
+      "bc7d7b819cdeede542816bb83a6d57d5b37e9baf46c6cf49270fdb5a573b35b8",
     summary:
-      "Aggregates Reflector, RedStone MultiFeed Adapter, and Bellmark PQ Secondary with per-feed staleness, active outlier pruning (pruned_count / is_outlier), historical price guards, and FIX-2/FIX-3 hardening.",
+      "Aggregates Reflector, RedStone MultiFeed Adapter, and Bellmark PQ Secondary with per-feed staleness, active outlier pruning (pruned_count / is_outlier), historical price guards, and reproducible Stellar Registry publish unverified/bellmark-oracle-guard@3.1.0.",
   },
   {
     key: "secondaryOracle",
     name: "secondary-oracle",
-    role: "CAP-87 ML-DSA-44 + Ed25519 Signed Feed (V3)",
+    role: "CAP-87 ML-DSA-44 + Ed25519 Signed Feed (V3.1)",
     id: CONTRACTS.secondaryOracle,
     kind: "bellmark",
-    wasmBytes: 12210,
+    wasmBytes: 12277,
     wasmHash:
-      "d38727c8f197a50f255152ddeae97353d3b71c1d24cfcfbcac0d51aecda26c6d",
+      "72e089028ab923da1c98455fc3bf269134cb7b0e5eb8e3f3fae5c9371f15e393",
     deployTx:
-      "3e91e391fbd46e3ed2693197b8894c560818c0279430c7192e878e71352b27ba",
+      "650de7299e00d29635053673b03950822620b73816131e5da338632e1d511311",
     initTx:
-      "75c370beb6e898a3889020ed86eea9842198f2afbb3f2e3be809cdcdf6d2a74e",
+      "de106e43fcf2ba65532ba1996daaa6bbedbd8bb5367bbeeba98f727fa3de356c",
     summary:
-      "Verifies native Protocol 30 ML-DSA-44 (NIST FIPS 204) and Ed25519 signatures with shared monotonic nonces, strictly monotonic timestamps (FIX-1), 64-snapshot historical ring buffer, and atomic disable_lab_mode().",
+      "Verifies native Protocol 30 ML-DSA-44 (NIST FIPS 204) and Ed25519 signatures with shared monotonic nonces, strictly monotonic timestamps (FIX-1), +60s future-timestamp cap (LOW-2), 64-snapshot ring buffer, and atomic disable_lab_mode().",
   },
   {
     key: "redstoneAdapter",
     name: "redstone-sep40-adapter",
-    role: "RedStone MultiFeed → SEP-40 Wrapper (V3)",
+    role: "RedStone MultiFeed → SEP-40 Wrapper (V3.1)",
     id: CONTRACTS.redstoneAdapter,
     kind: "bellmark",
-    wasmBytes: 4632,
+    wasmBytes: 5662,
     wasmHash:
-      "a080896ba6d6f80f4879e8974ef592aed9ed08dae91417b5d8269b83b0a53b71",
+      "0433a272ae4fbc9883ebd823a5ffbca1978c795b39686073ab4bf3e5973a5297",
     deployTx:
-      "88de4906295a3b7087b854562ee466989ccb645272c1212243af2f6b6b907609",
-    initTx:
-      "33e62ce6c413fb682608864b59911b534a8539d98447fb7d3f91ea6dd0f44605",
+      "0c68b6c6cac5c6ca7976a3ac9629e646f7bd3d10bd11ab0597f3b18ca25f5ce2",
+    initTx: "already-initialized-first-run",
     summary:
-      "Wraps RedStone's live Testnet MultiFeed contract into standard SEP-40 for XLM, BTC, and ETH with overflow-safe U256→i128 conversion, ms→s timestamps, and floor-aligned history lookups.",
+      "Wraps RedStone's live Testnet MultiFeed contract into standard SEP-40 for XLM, BTC, and ETH with overflow-safe U256→i128 conversion, ms→s timestamps, and conversion-first newest_valid fallback (LOW-1).",
   },
   {
     key: "reflectorOracle",
@@ -157,7 +180,16 @@ export const CONTRACT_REGISTRY: ContractRegistryEntry[] = [
     id: CONTRACTS.xlmSac,
     kind: "external",
     summary:
-      "Canonical Stellar Asset Contract wrapping native Testnet XLM (7 decimals / stroops) for escrow bets and payouts.",
+      "Canonical Stellar Asset Contract wrapping native Testnet XLM (7 decimals / stroops) for escrow bets, payouts, and keeper bounties.",
+  },
+  {
+    key: "testUsdcSac",
+    name: "Testnet USDC SAC",
+    role: "SEP-41 Multi-Collateral Proof (Market #5)",
+    id: CONTRACTS.testUsdcSac,
+    kind: "external",
+    summary:
+      "7-decimal Testnet USDC SAC proving per-market collateral_token escrow & keeper/treasury fee split on Market #5 (Circle Testnet USDC SAC recorded in deployments/testnet.json).",
   },
 ];
 
@@ -173,21 +205,21 @@ export interface VerifiedProofTx {
 
 export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
   {
+    id: "registry-v31",
+    step: "Stellar Registry Testnet published",
+    action: "publish_hash (unverified/bellmark-oracle-guard@3.1.0)",
+    outcome: "Byte-identical reproducible WASM c912309f…e846 (rustc 1.100.1, 17,868 bytes) anchored in subregistry",
+    txHash:
+      "f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c",
+    category: "lifecycle",
+  },
+  {
     id: "rs-staleness",
     step: "RedStone per-feed staleness set",
     action: "oracle-guard::set_feed_staleness (86,400s)",
     outcome: "Aligned RedStone Push heartbeat with 900s fast feeds for 3/3 uptime",
     txHash:
-      "7758a9d709d1efffa70e637d457a2c9f04cc7890f997b2f28a622852dcdbe89e",
-    category: "lifecycle",
-  },
-  {
-    id: "pq-signer",
-    step: "CAP-87 ML-DSA-44 signer registered",
-    action: "secondary-oracle::set_pq_signer (1,312-byte key)",
-    outcome: "Post-quantum FIPS 204 Level 2 verifying key anchored on-chain",
-    txHash:
-      "16dcf966ad3f47c66ee0e81da1b6181dd7ea117824bec5fae14e4e9662ef5903",
+      "991b570d32aaea44aaef354bef38071e740e426386422c4e431fc5c77aad7472",
     category: "lifecycle",
   },
   {
@@ -196,108 +228,97 @@ export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
     action: "secondary-oracle::submit_pq_signed_price (CAP-87)",
     outcome: "Verified 2,420-byte PQ signature natively in Soroban host (context bellmark-v3-oracle)",
     txHash:
-      "02d3e26c52a15f92a5a43d0eec9e7ddd3c10563d91579b46b9661867d3aeee4a",
+      "c00e8bc1aef0f4b915c710b0d6d275cef926d31c147f9556cd84ee5fecd6ecfc",
     category: "lifecycle",
   },
   {
     id: "feed-xlm",
     step: "Independent Ed25519 XLM feed signed",
     action: "secondary-oracle::submit_signed_price (Kraken+Coinbase+Bitstamp)",
-    outcome: "Cross-exchange consensus synced with monotonic nonce & timestamp",
+    outcome: "Cross-exchange consensus synced with monotonic nonce & +60s future cap (LOW-2)",
     txHash:
-      "d0c63ddcb6daa8334216340e677a6355aeb5d6ee0c3875e1167f8cd31fed2b4d",
+      "02cadd0a44c1e6d80186ae642faa4e7d31d6a5cfebb6aeefb0166a5683f8a96b",
     category: "lifecycle",
   },
   {
     id: "m1-create",
     step: "Market #1 created (XLM binary option)",
-    action: "prediction-market::create_market",
-    outcome: "Open escrow initialized on Protocol 30 Testnet (30d TTL)",
+    action: "prediction-market::create_market (XLM SAC, 50 bps fee)",
+    outcome: "Open escrow initialized on V3.1 Testnet (30d TTL, asset pre-validated LOW-3)",
     txHash:
-      "801be4cd97cb5702e4810ec7edead553668635430cad0fc21a54a93661b30582",
+      "2c4cedaf0a8d7b251b332482d51bae78e0c44b322c64a889340d42579164de91",
     category: "lifecycle",
-  },
-  {
-    id: "m1-yes",
-    step: "YES stake escrowed",
-    action: "prediction-market::place_bet (Deployer → YES)",
-    outcome: "Pre-bet 3-feed oracle quorum passed; collateral locked in SAC",
-    txHash:
-      "e67eb7b116fef536906a327a7c565cc2f8a5f05b89ca89452e072ef3fdcd745a",
-    category: "lifecycle",
-  },
-  {
-    id: "m1-no",
-    step: "NO stake escrowed",
-    action: "prediction-market::place_bet (Bettor 2 → NO)",
-    outcome: "Two-sided pari-mutuel pool locked for historical expiry settlement",
-    txHash:
-      "afaf50c0433c08ff4f2dab220bdbb4167624e46b620b4a767b4c4920aaacc49e",
-    category: "lifecycle",
-  },
-  {
-    id: "atk-inject",
-    step: "+15% oracle manipulation injected",
-    action: "secondary-oracle::set_lab_override (XLM +15% spoof)",
-    outcome: "3-feed guard pruned 1 outlier — spot healthy=true (22 bps), historical@expiry unaffected (31 bps)",
-    txHash:
-      "19855036b02b6d480fc61dbf62913fe2ab2a3ed5565bd276372cec03e7033f57",
-    contractError:
-      "Outlier pruned: healthy=true pruned=1 spread_bps=22 | Historical@expiry: healthy=true pruned=0 spread_bps=31",
-    category: "attack",
-  },
-  {
-    id: "atk-clear",
-    step: "Spoof cleared → 3/3 feed quorum restored",
-    action: "secondary-oracle::clear_lab_override (XLM)",
-    outcome: "Returned cleanly to persistent signed feed without disrupting markets",
-    txHash:
-      "d9c2e06048a07de7627d107aabb9252a6d39220a6b712fad9c85c74020008216",
-    category: "attack",
   },
   {
     id: "m1-settle",
-    step: "Market #1 settled at historical expiry_time",
-    action: "prediction-market::settle (get_guarded_price_at)",
-    outcome: "Finalized SettledYes using historical expiry median — immune to caller timing",
+    step: "Market #1 settled + keeper bounty paid",
+    action: "prediction-market::settle (keeper, #1)",
+    outcome: "SettledYes at expiry_time · 1,250,000 stroops keeper bounty + 1,250,000 treasury (distributable 497.5M)",
     txHash:
-      "bd48a2c51fe607e23939e097fcf22c24e4aa5f54d223871d76c09c9d90a08982",
+      "d1b9808e0745e4475dba0a5147826753235b2d9570b3c791f49e9333abe58a68",
     category: "lifecycle",
   },
   {
     id: "m1-claim",
-    step: "Winning payout claimed",
-    action: "prediction-market::claim (0% protocol fee)",
-    outcome: "Full pari-mutuel payout transferred from escrow to winner",
+    step: "Winning payout claimed (U256 mul_div)",
+    action: "prediction-market::claim (M2 overflow-safe)",
+    outcome: "Net pari-mutuel payout transferred from escrow to winner",
     txHash:
-      "85c3e9b7706bb03a86498f6be3cdec5eb31e8a4173a65a820a5b4ffad9bf28f4",
+      "465a2cd09da7430496a4e484ef1a4b71d48e88925b8609cccbd9121211e4041d",
     category: "lifecycle",
+  },
+  {
+    id: "m5-create",
+    step: "Market #5 created (USDC SAC collateral)",
+    action: "prediction-market::create_market (USDC SAC)",
+    outcome: "Proved per-market collateral_token beyond native XLM",
+    txHash:
+      "bf9068bf33aea3c83473c5c8c10740ab3dc64e06f3ab71f11bb72c52fef3a0af",
+    category: "market",
+  },
+  {
+    id: "m5-settle",
+    step: "Market #5 USDC settled + fee split",
+    action: "prediction-market::settle (USDC)",
+    outcome: "50,000 USDC units keeper bounty + 50,000 treasury paid on-chain",
+    txHash:
+      "0c67236f515d4788fce0d6d25874d01b76dee179e26ece6769cf6d657ea39264",
+    category: "market",
+  },
+  {
+    id: "m5-claim",
+    step: "Market #5 USDC winning claim",
+    action: "prediction-market::claim (USDC)",
+    outcome: "USDC SAC payout claimed via U256 mul_div",
+    txHash:
+      "7b85c5765e35e7ddb8a1e2f732717982c8f8450529c89bb76a9f097f1316fec7",
+    category: "market",
   },
   {
     id: "m2-create",
     step: "Market #2 live (XLM 14d)",
-    action: "prediction-market::create_market (XLM)",
-    outcome: "Active two-sided binary market seeded on V3 Testnet",
+    action: "prediction-market::create_market (XLM SAC)",
+    outcome: "Active two-sided binary market seeded on V3.1 Testnet",
     txHash:
-      "c704bd3a6ba6ec73c4867e65b8563639e1427ca6af5f6e4214b2ce7845f1193f",
+      "11e7c10583c53b7bc3e2f52ccd9a66f313dd5cbfad46729b008ce23cdf0193d5",
     category: "market",
   },
   {
     id: "m3-create",
     step: "Market #3 live (ETH 14d)",
-    action: "prediction-market::create_market (ETH)",
-    outcome: "Active two-sided binary market seeded on V3 Testnet",
+    action: "prediction-market::create_market (XLM SAC)",
+    outcome: "Active two-sided binary market seeded on V3.1 Testnet",
     txHash:
-      "fad379539ffcff8cb650852673323f9013c2565de3d7112cf0767678011435d3",
+      "2df24ae7a4580badb21d27460cd043d4f8cd3dc0fbf12d8250fb9f0673dc0e87",
     category: "market",
   },
   {
     id: "m4-create",
     step: "Market #4 live (BTC 14d)",
-    action: "prediction-market::create_market (BTC)",
-    outcome: "Active two-sided binary market seeded on V3 Testnet",
+    action: "prediction-market::create_market (XLM SAC)",
+    outcome: "Active two-sided binary market seeded on V3.1 Testnet",
     txHash:
-      "630c8f39228932533b0559fe203f1e15119d4d7e393474b8658399488acfd25d",
+      "b280c69bf1685784fe13bbda4069f1ddcd763f60d559f4ee32ca9734c4982de5",
     category: "market",
   },
 ];
@@ -412,6 +433,16 @@ export const MARKET_ERROR_MAP: Record<number, { name: string; message: string }>
       name: "OracleHealthyCannotEmergencyRefund",
       message:
         "Error #17 — Historical expiry oracle is healthy! Emergency refund is blocked to prevent winner-griefing — call settle() instead.",
+    },
+    18: {
+      name: "InvalidFeeConfig",
+      message:
+        "Error #18 — Invalid fee configuration (settlement_fee_bps <= 200 and keeper_bounty_bps <= settlement_fee_bps).",
+    },
+    19: {
+      name: "UnsupportedAsset",
+      message:
+        "Error #19 — Asset is not supported or unhealthy in oracle-guard at market creation (LOW-3).",
     },
   };
 

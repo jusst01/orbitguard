@@ -11,7 +11,9 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
+  CONTRACTS,
   type SupportedAsset,
+  explorerContractUrl,
   explorerTxUrl,
 } from "@/lib/contracts";
 import { formatAge, formatPrice8, truncateAddress } from "@/lib/format";
@@ -32,10 +34,8 @@ interface Protocol30LiveVerifierProps {
   nowSecs: number;
 }
 
-const PQ_SIGNER_TX =
-  "16dcf966ad3f47c66ee0e81da1b6181dd7ea117824bec5fae14e4e9662ef5903";
 const PQ_SUBMIT_TX =
-  "02d3e26c52a15f92a5a43d0eec9e7ddd3c10563d91579b46b9661867d3aeee4a";
+  "c00e8bc1aef0f4b915c710b0d6d275cef926d31c147f9556cd84ee5fecd6ecfc";
 
 type HistoryCheckState =
   | { kind: "idle" }
@@ -394,12 +394,12 @@ export function Protocol30LiveVerifier({
 
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-separator pt-3 font-mono text-[11px]">
           <a
-            href={explorerTxUrl(PQ_SIGNER_TX)}
+            href={explorerContractUrl(CONTRACTS.secondaryOracle)}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
           >
-            <span>set_pq_signer TX ({truncateAddress(PQ_SIGNER_TX, 6, 4)})</span>
+            <span>V3.1 secondary-oracle ({truncateAddress(CONTRACTS.secondaryOracle, 6, 4)})</span>
             <ExternalLink size={11} />
           </a>
           <a

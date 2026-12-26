@@ -4,10 +4,12 @@
 
 Built for **Stellar Hacks: Full Orbit (DoraHacks #2507)**.
 
-- **Live App (Stellar Protocol 30 Testnet — V3):** https://bellmark-jusst.vercel.app *(also https://orbitguard-jusst.vercel.app)*
+- **Live App (Stellar Protocol 30 Testnet — V3.1):** https://bellmark-jusst.vercel.app *(also https://orbitguard-jusst.vercel.app)*
+- **Stellar Registry (Testnet Reproducible Build):** `unverified/bellmark-oracle-guard@3.1.0` ([TX `f5b5b5cd…5202c`](https://stellar.expert/explorer/testnet/tx/f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c))
 - **GitHub Repository:** https://github.com/jusst01/orbitguard
 - **Judge Verification Map:** [`JUDGES.md`](./JUDGES.md) · **Agent/CI Guide:** [`AGENTS.md`](./AGENTS.md)
-- **Internal Security Audit:** [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) *(0 CRITICAL / 0 HIGH / 0 MEDIUM / 3 LOW / 4 INFO)*
+- **Internal Security Audit:** [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) *(0C/0H/0M/3L/4I; LOW-1/2/3 patched in V3.1)*
+- **Mainnet Read-Only Plan:** [`docs/MAINNET-READONLY-PLAN.md`](./docs/MAINNET-READONLY-PLAN.md) *(GATED post-Astra `GO`)*
 - **Whitepaper & Rust SDK:** [`docs/WHITEPAPER.md`](./docs/WHITEPAPER.md) (also inside the app's **Docs** tab)
 - **Judge wallet:** Connect Wallet → **1-Click Testnet Judge Wallet** requests test XLM from Friendbot (no Freighter install required).
 
@@ -22,7 +24,8 @@ pnpm --dir web install && pnpm --dir web check:rpc && pnpm --dir web dev
 ```
 
 Other one-line checks:
-- `node scripts/fuzz-invariants-10k.mjs` — run the 12,000-case deterministic BigInt property invariant fuzz suite (`evidence/fuzz-math-10k.json`, `12,000/12,000 PASS`)
+- `cargo test --workspace` — run all Soroban Rust contract tests + **25,000-case native Rust `proptest`** across 4 contracts (`evidence/fuzz-report.json`; requires Rust + `wasm32v1-none`)
+- `node scripts/fuzz-invariants-10k.mjs` — run the 12,000-case deterministic BigInt CI mirror (`evidence/fuzz-math-10k.json`, `12,000/12,000 PASS`)
 - `node scripts/replay-historical-30d.mjs` — reproduce the 30-day multi-venue oracle replay (`evidence/replay-report.json`)
 - `node --test scripts/sync-secondary-oracle.test.mjs` — run relayer quorum & timestamp verification tests (`6/6`)
 - `cargo test --workspace` — run all Soroban Rust contract tests (`34` unit & security regression tests on Slice A + FIX-1/2/3; requires Rust + `wasm32v1-none`)
@@ -64,30 +67,30 @@ Bellmark closes two structural failure modes of on-chain prediction markets: **(
 
 ---
 
-## Live Stellar Protocol 30 Testnet Deployment (V3 — Post-FIX-1/2/3)
+## Live Stellar Protocol 30 Testnet Deployment (V3.1)
 
 Network: `Test SDF Network ; September 2015` · RPC: `https://soroban-testnet.stellar.org`  
-Deployed: `2026-12-24T01:17:05Z` · All 4 Bellmark contracts extended to `~30-day` instance/persistent TTLs (`liveUntilLedgerSeq 6,928,636–6,928,640`). Full metadata in [`deployments/testnet.json`](./deployments/testnet.json).
+Deployed: `2026-12-25T23:19:16Z` · All 4 Bellmark V3.1 contracts extended to `~30-day` instance/persistent TTLs (`liveUntilLedgerSeq 6,961,761–6,961,780`). Full metadata in [`deployments/testnet.json`](./deployments/testnet.json).
 
-| Contract | Role | V3 Testnet Contract ID |
+| Contract | Role | V3.1 Testnet Contract ID |
 |---|---|---|
-| `prediction-market` | Historical-expiry binary options & XLM SAC escrow | [`CBCDXDJYSVXOETHE2GFG63EZDKMWAL2XNGQEEK2DOTA6HTOKYO36WEKX`](https://stellar.expert/explorer/testnet/contract/CBCDXDJYSVXOETHE2GFG63EZDKMWAL2XNGQEEK2DOTA6HTOKYO36WEKX) |
-| `oracle-guard` | 3-feed median, outlier pruning & circuit breaker | [`CC7B37ZGJZXO4FKOPQ7CB2FL3XH6QG2PWZQGYNEGRMPPMJSY3BL774Q6`](https://stellar.expert/explorer/testnet/contract/CC7B37ZGJZXO4FKOPQ7CB2FL3XH6QG2PWZQGYNEGRMPPMJSY3BL774Q6) |
-| `secondary-oracle` | CAP-87 ML-DSA-44 + Ed25519 feed, 64-snap ring buffer | [`CDNNRS6E55LYMVGK4DB3XMNVT4335ZPNPDHHMSBGXSWGNBGTEXK6AMGP`](https://stellar.expert/explorer/testnet/contract/CDNNRS6E55LYMVGK4DB3XMNVT4335ZPNPDHHMSBGXSWGNBGTEXK6AMGP) |
-| `redstone-sep40-adapter` | RedStone MultiFeed → SEP-40 wrapper (XLM/BTC/ETH) | [`CA7RCL5KQQEVPUW7ST34YU536EDXWTDHXDT5L2EK2H5LH7KLYTZI542O`](https://stellar.expert/explorer/testnet/contract/CA7RCL5KQQEVPUW7ST34YU536EDXWTDHXDT5L2EK2H5LH7KLYTZI542O) |
+| `prediction-market` | Per-market XLM/USDC SAC, 50 bps fee (25 keeper / 25 treasury), U256 `mul_div` | [`CC5QKTZUTTFHXRBXMLP5R6KUFGPNAJ4NPGG26DBBT5JNPLRAEIAVUXGX`](https://stellar.expert/explorer/testnet/contract/CC5QKTZUTTFHXRBXMLP5R6KUFGPNAJ4NPGG26DBBT5JNPLRAEIAVUXGX) |
+| `oracle-guard` | 3-feed median, outlier pruning · **Stellar Registry `@3.1.0`** | [`CBX7G7IADU7B6FJSOHWECI74VXXLSPC3VC5BJIQ3SSVYRNTRYPK6YO2Y`](https://stellar.expert/explorer/testnet/contract/CBX7G7IADU7B6FJSOHWECI74VXXLSPC3VC5BJIQ3SSVYRNTRYPK6YO2Y) |
+| `secondary-oracle` | CAP-87 ML-DSA-44 + Ed25519 feed, +60s future cap (`LOW-2`) | [`CBDN7BNLQXE4XY3UP7JCSLG32EJCWM76QMISS7ZI6UWFMAD3OABATEYM`](https://stellar.expert/explorer/testnet/contract/CBDN7BNLQXE4XY3UP7JCSLG32EJCWM76QMISS7ZI6UWFMAD3OABATEYM) |
+| `redstone-sep40-adapter` | RedStone MultiFeed → SEP-40 wrapper (`newest_valid` `LOW-1`) | [`CCMIADXSSL3V6YZZAKEQNRSBJTKZPAO7FQZM6LODESFTKR6TJF522LWG`](https://stellar.expert/explorer/testnet/contract/CCMIADXSSL3V6YZZAKEQNRSBJTKZPAO7FQZM6LODESFTKR6TJF522LWG) |
 | Reflector External Oracle | Feed #1 (external SEP-40, 14 dec) | [`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) |
 | RedStone MultiFeed Adapter | Feed #2 upstream (external push oracle, 8 dec, ms ts) | [`CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`](https://stellar.expert/explorer/testnet/contract/CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3) |
 | Native XLM SAC | SEP-41 collateral asset | [`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
+| Testnet USDC SAC | SEP-41 multi-collateral proof (Market #5) | [`CBTLGZ327PJRC7AVJCYBN53X6RSL44J4ITSAY2EJWYO5K5GNQR7KRLR2`](https://stellar.expert/explorer/testnet/contract/CBTLGZ327PJRC7AVJCYBN53X6RSL44J4ITSAY2EJWYO5K5GNQR7KRLR2) |
 
-### Key Verified V3 Proof Transactions
-- **RedStone per-feed staleness (`86,400s`):** [`7758a9d7…dcdbe89e`](https://stellar.expert/explorer/testnet/tx/7758a9d709d1efffa70e637d457a2c9f04cc7890f997b2f28a622852dcdbe89e)
-- **CAP-87 ML-DSA-44 signer registration:** [`16dcf966…2ef5903`](https://stellar.expert/explorer/testnet/tx/16dcf966ad3f47c66ee0e81da1b6181dd7ea117824bec5fae14e4e9662ef5903)
-- **CAP-87 ML-DSA-44 post-quantum price submission:** [`02d3e26c…3aeee4a`](https://stellar.expert/explorer/testnet/tx/02d3e26c52a15f92a5a43d0eec9e7ddd3c10563d91579b46b9661867d3aeee4a)
-- **+15% Spoof injected (outlier pruned, market stayed healthy 2/3 @ `22 bps`):** [`19855036…e7033f57`](https://stellar.expert/explorer/testnet/tx/19855036b02b6d480fc61dbf62913fe2ab2a3ed5565bd276372cec03e7033f57)
-- **Spoof cleared:** [`d9c2e060…20008216`](https://stellar.expert/explorer/testnet/tx/d9c2e06048a07de7627d107aabb9252a6d39220a6b712fad9c85c74020008216)
-- **Historical `expiry_time` settle (`SettledYes`):** [`bd48a2c5…a08982`](https://stellar.expert/explorer/testnet/tx/bd48a2c51fe607e23939e097fcf22c24e4aa5f54d223871d76c09c9d90a08982)
-- **Winning payout claim:** [`85c3e9b7…9bf28f4`](https://stellar.expert/explorer/testnet/tx/85c3e9b7706bb03a86498f6be3cdec5eb31e8a4173a65a820a5b4ffad9bf28f4)
-- **Open 14-day Markets:** `#2 XLM` ([`c704bd3a…`](https://stellar.expert/explorer/testnet/tx/c704bd3a6ba6ec73c4867e65b8563639e1427ca6af5f6e4214b2ce7845f1193f)) · `#3 ETH` ([`fad37953…`](https://stellar.expert/explorer/testnet/tx/fad379539ffcff8cb650852673323f9013c2565de3d7112cf0767678011435d3)) · `#4 BTC` ([`630c8f39…`](https://stellar.expert/explorer/testnet/tx/630c8f39228932533b0559fe203f1e15119d4d7e393474b8658399488acfd25d))
+### Key Verified V3.1 Proof Transactions
+- **Stellar Registry Testnet `publish_hash` (`unverified/bellmark-oracle-guard@3.1.0`):** [`f5b5b5cd…5202c`](https://stellar.expert/explorer/testnet/tx/f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c) (byte-identical WASM `c912309f…e846`)
+- **RedStone per-feed staleness (`86,400s`):** [`991b570d…d7472`](https://stellar.expert/explorer/testnet/tx/991b570d32aaea44aaef354bef38071e740e426386422c4e431fc5c77aad7472)
+- **CAP-87 ML-DSA-44 post-quantum price submission:** [`c00e8bc1…6ecfc`](https://stellar.expert/explorer/testnet/tx/c00e8bc1aef0f4b915c710b0d6d275cef926d31c147f9556cd84ee5fecd6ecfc)
+- **Market #1 historical `expiry_time` settle (`1,250,000` keeper bounty + `1,250,000` treasury):** [`d1b9808e…58a68`](https://stellar.expert/explorer/testnet/tx/d1b9808e0745e4475dba0a5147826753235b2d9570b3c791f49e9333abe58a68)
+- **Market #1 winning payout claim (`U256 mul_div`):** [`465a2cd0…4041d`](https://stellar.expert/explorer/testnet/tx/465a2cd09da7430496a4e484ef1a4b71d48e88925b8609cccbd9121211e4041d)
+- **Market #5 USDC SAC settle (`50,000` keeper + `50,000` treasury):** [`0c67236f…39264`](https://stellar.expert/explorer/testnet/tx/0c67236f515d4788fce0d6d25874d01b76dee179e26ece6769cf6d657ea39264) · Claim: [`7b85c576…6fec7`](https://stellar.expert/explorer/testnet/tx/7b85c5765e35e7ddb8a1e2f732717982c8f8450529c89bb76a9f097f1316fec7)
+- **Open 14-day Markets:** `#2 XLM` ([`11e7c105…`](https://stellar.expert/explorer/testnet/tx/11e7c10583c53b7bc3e2f52ccd9a66f313dd5cbfad46729b008ce23cdf0193d5)) · `#3 ETH` ([`2df24ae7…`](https://stellar.expert/explorer/testnet/tx/2df24ae7a4580badb21d27460cd043d4f8cd3dc0fbf12d8250fb9f0673dc0e87)) · `#4 BTC` ([`b280c69b…`](https://stellar.expert/explorer/testnet/tx/b280c69bf1685784fe13bbda4069f1ddcd763f60d559f4ee32ca9734c4982de5))
 
 ---
 
@@ -107,4 +110,4 @@ Reproduce live with `node scripts/replay-historical-30d.mjs` (outputs [`evidence
 
 - **Historical retention window & keeper liveness:** `secondary-oracle` stores the latest 64 snapshots per asset, Reflector Testnet retains ~20–22 hours of 5-minute buckets, and RedStone MultiFeed stores 10 historical records per feed. Markets left unsettled beyond those windows gracefully fall back to permissionless `trigger_emergency_refund()` (100% principal safe, assuming keeper/caller settlement within the retention window).
 - **Testnet Chaos Lab:** `lab_mode: true` is enabled on Testnet so judges can test outlier pruning and circuit-breaker halts safely. In V3, `lastprice()` strictly gates on `lab_mode == true` and `disable_lab_mode()` atomically deletes all active overrides.
-- **Testnet-only keys & pending external gates:** Browser `sessionStorage` Judge Wallet is strictly Testnet-only. An internal Gemini Neon XHigh code review (`docs/SECURITY-AUDIT.md`) found `0 CRITICAL / 0 HIGH / 0 MEDIUM / 3 LOW / 4 INFO`, and a 12,000-case Node BigInt invariant fuzz suite (`evidence/fuzz-math-10k.json`) passed `12,000/12,000`. Mainnet deployment remains gated until native Rust `proptest` + Testnet Stellar Registry (`BM-2612-003`) and the external Blind Red-Team Audit (`BM-2612-002`) complete.
+- **Testnet-only keys & pending external gate:** Browser `sessionStorage` Judge Wallet is strictly Testnet-only. V3.1 closes `LOW-1/2/3` (`docs/SECURITY-AUDIT.md`) and Astra `M2` (`U256 mul_div` in `claim()`), passes **25,000/25,000 native Rust `proptest` cases** (`evidence/fuzz-report.json`), and is published on **Stellar Registry Testnet** (`unverified/bellmark-oracle-guard@3.1.0`). Mainnet read-only deployment (`docs/MAINNET-READONLY-PLAN.md`) remains gated on closing Astra **`M1`** + final Astra delta re-audit **`GO 0C/0H/0M`** (`BM-2612-005`).

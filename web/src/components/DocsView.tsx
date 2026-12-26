@@ -421,14 +421,14 @@ export function DocsView({ onNavigate }: DocsViewProps) {
               on accepted get_guarded_price)
             </div>
             <div className="mt-2 text-text-muted">
-              // Pari-Mutuel Settlement Math (0% Testnet fee, 0.1 XLM min stake)
+              // Pari-Mutuel Settlement Math (V3.1: 0.50% fee · 0.25% keeper bounty · 0.25% treasury)
             </div>
             <div>
-              payout = user_winning_stake * (yes_pool + no_pool) / winning_pool
+              distributable = total_pool - fee; payout = U256::mul_div(user_stake, distributable, winning_pool)
             </div>
             <div>
               if yes_pool == 0 || no_pool == 0 =&gt; status = Refunded (100%
-              principal return)
+              principal return, 0% fee)
             </div>
             <div>
               storage TTLs: instance &amp; persistent keys auto-extended to 30

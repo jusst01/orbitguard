@@ -1389,7 +1389,7 @@ export function BellmarkApp() {
       <footer className="mt-10 border-t border-separator bg-bg-surface">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-text-muted sm:px-6">
           <span>
-            Bellmark V3 (ex-OrbitGuard) · Post-Quantum Multi-Oracle Prediction
+            Bellmark V3.1 (ex-OrbitGuard) · Post-Quantum Multi-Oracle Prediction
             Market · Stellar Hacks: Full Orbit
           </span>
           <div className="flex flex-wrap items-center gap-4 font-mono tabular">
@@ -1402,7 +1402,7 @@ export function BellmarkApp() {
             </button>
             <span>
               Stellar Protocol 30 (Bell) · CAP-87 ML-DSA-44 · RedStone +
-              Reflector · 0% Fee Testnet
+              Reflector · 0.50% Fee (0.25% Keeper Bounty) · XLM + USDC SAC
             </span>
           </div>
         </div>

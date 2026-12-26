@@ -78,6 +78,12 @@ export interface MarketRecord {
   status: MarketStatusName;
   settlementPrice: bigint;
   settledAt: number;
+  collateralToken: string;
+  settlementFeeBps: number;
+  keeperBountyBps: number;
+  distributablePool: bigint;
+  keeperBountyPaid: bigint;
+  treasuryFeePaid: bigint;
 }
 
 export interface UserPosition {
@@ -483,6 +489,12 @@ export async function listRecentMarkets(limit = 20): Promise<MarketRecord[]> {
     status: normalizeStatus(m.status),
     settlementPrice: toBigInt(m.settlement_price),
     settledAt: toNumber(m.settled_at),
+    collateralToken: String(m.collateral_token ?? CONTRACTS.xlmSac),
+    settlementFeeBps: toNumber(m.settlement_fee_bps),
+    keeperBountyBps: toNumber(m.keeper_bounty_bps),
+    distributablePool: toBigInt(m.distributable_pool),
+    keeperBountyPaid: toBigInt(m.keeper_bounty_paid),
+    treasuryFeePaid: toBigInt(m.treasury_fee_paid),
   }));
 }
 
