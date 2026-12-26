@@ -57,17 +57,19 @@
       "initTx": "bc7d7b819cdeede542816bb83a6d57d5b37e9baf46c6cf49270fdb5a573b35b8",
       "feeds": [
         "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
-        "CCMIADXSSL3V6YZZAKEQNRSBJTKZPAO7FQZM6LODESFTKR6TJF522LWG",
+        "CBT5B2WDVUGATHOC72XOCT2PMAT4ZJFNYQKBGPPDFM4ZANJB2JZE7BNV",
         "CBDN7BNLQXE4XY3UP7JCSLG32EJCWM76QMISS7ZI6UWFMAD3OABATEYM"
       ],
       "minQuorum": 2,
       "maxStalenessSecs": 900,
       "feedStalenessSecs": {
-        "CCMIADXSSL3V6YZZAKEQNRSBJTKZPAO7FQZM6LODESFTKR6TJF522LWG": 86400
+        "CBT5B2WDVUGATHOC72XOCT2PMAT4ZJFNYQKBGPPDFM4ZANJB2JZE7BNV": 86400
       },
-      "setFeedStalenessTx": "991b570d32aaea44aaef354bef38071e740e426386422c4e431fc5c77aad7472",
       "maxDeviationBps": 200,
-      "maxJumpBps": 1000
+      "maxJumpBps": 1000,
+      "previousSetFeedStalenessTx": "991b570d32aaea44aaef354bef38071e740e426386422c4e431fc5c77aad7472",
+      "updateFeedsTx": "3b46717890635ffb2aeff3c9f7951f927eeafede4ada9317466074d498b2de1e",
+      "setFeedStalenessTx": "7df0768188fd133907fe33945c7586ac643ff24d6ddbb63aa4e9b30a5ad3f3d9"
     },
     "predictionMarket": {
       "id": "CC5QKTZUTTFHXRBXMLP5R6KUFGPNAJ4NPGG26DBBT5JNPLRAEIAVUXGX",
@@ -117,7 +119,7 @@
         "mergeSemantics": "checkpoint merges entire source history window + head into ring (sorted, first-seen per second, late records inserted, newest 512 kept, ring TTL refreshed every call); live proof: first checkpoint per asset captured 10 records",
         "fullRingCostMeasured": "Soroban test host, ring=512 + 65 candidates: merge cpu=1,030,809 instructions mem=620,960; floor scan 512 cpu=321,656 (test m1_full_ring_merge_and_floor_cost_measured, asserts <50M)"
       },
-      "guardWiring": "PENDING_ADMIN_UPDATE_FEEDS: oracleGuard CBX7G7IADU7B6FJSOHWECI74VXXLSPC3VC5BJIQ3SSVYRNTRYPK6YO2Y still lists previous adapter CCMIADXSSL3V6YZZAKEQNRSBJTKZPAO7FQZM6LODESFTKR6TJF522LWG; update_feeds + set_feed_staleness(86400) require guard admin GDGQMMXCFIEI4TJ4QFWLWQEWF5LMDQA6YSLADYFLM6MUBZVJTMEREXL3 secret, not present on Muse 1 VM or VPS .102/.237 (V3.1 deployer secret held by Muse-2). FIX-3 preserves staleness only for feeds that remain configured, so the new adapter address starts at 0 and set_feed_staleness(newAdapter,86400) must follow update_feeds.",
+      "guardWiring": "DONE 2026-12-26: oracleGuard update_feeds tx 3b46717890635ffb2aeff3c9f7951f927eeafede4ada9317466074d498b2de1e (ledger 6450173) replaced previous adapter CCMIADXSSL3V6YZZAKEQNRSBJTKZPAO7FQZM6LODESFTKR6TJF522LWG with this adapter; set_feed_staleness(86400) tx 7df0768188fd133907fe33945c7586ac643ff24d6ddbb63aa4e9b30a5ad3f3d9 (ledger 6450174). Independently re-verified on-chain 2026-12-26T17:50:51Z ledger 6456758: get_config feeds=[Reflector, this adapter, secondary] min_quorum=2 feed_staleness_secs=[0,86400,0]; inspect_feeds XLM/BTC/ETH healthy=true fresh_count=3/3 error_code=0 spread_bps 16/12/15; get_feed_staleness(this)=86400, get_feed_staleness(previous) errors InvalidConfig (no longer configured).",
       "supersededFirstDeploy": "CB3LC5MDRB6U4SJFDZRPBAPLEI6QZEBZCPVFHDPIWLE5FTFW7MDYHV7N (head-only checkpoint; Astra BM-2612-005 round-1 MEDIUM: pre-expiry record between keeper calls could be missed)",
       "supersededSecondDeploy": "CDGWREAQJA267EHFUA7ZYZVFEKAB6U55V2FSZ7JQ5A5F7QYLNLIUBEIY (full-window merge, linear scan; superseded by binary-search merge after Astra round-2 cost evidence gap)"
     }
@@ -173,6 +175,6 @@
     "baseCommit": "04ef4957a002c07fa1831165521a9c3dd19df408",
     "cargoTestWorkspace": "52 passed, 0 failed (rustc 1.100.1)",
     "proptestCases": 29000,
-    "guardHealthyAfterAdapterDeploy": "inspect_feeds XLM healthy=true fresh_count=3 error_code=0 (previous adapter still wired)"
+    "guardHealthyAfterAdapterDeploy": "inspect_feeds XLM healthy=true fresh_count=3 error_code=0 (previous adapter still wired at deploy time; wiring to M1 adapter completed later same day, see redstoneSep40AdapterM1.guardWiring)"
   }
 }
