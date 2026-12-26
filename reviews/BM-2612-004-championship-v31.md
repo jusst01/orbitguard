@@ -50,8 +50,10 @@ split) + redstone adapter 3,000 (newest_valid) + secondary-oracle 2,000
 - Full TX evidence in deployments/testnet.json (version v3.1).
 
 ## Registry
-oracle-guard publish to Stellar Registry Testnet: see evidence/fuzz-report.json
-stellarRegistryTestnet + final report message. Wasm hash
+oracle-guard published to Stellar Registry Testnet unverified/bellmark-oracle-guard@3.1.0,
+publish_hash TX f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c,
+fetch_hash verified c912309f... (direct invoke; registry CLI binary cannot
+connect RPC through this environment proxy). Wasm hash
 c912309fbfe3ca35f0cd0bcbb5bb776047e96563d380f9dbeffcb6eef1d3e846 (unchanged
 oracle-guard code, reproducible with rustc 1.100.1 + stellar-cli 30.1.0).
 
