@@ -1,0 +1,20 @@
+{
+  "label": "BM-2612-001 evening re-check, final-evidence candidate fresh=3/3",
+  "branch": "bm-2612-001-slice-a @3e9e6aa (smoke-rpc fix not yet installed on branch; equivalent script used)",
+  "script": "check-rpc-v3-recheck.mjs",
+  "exit": 0,
+  "ledger": 6418332,
+  "protocol": 30,
+  "guard": "CC7B37ZGJZXO4FKOPQ7CB2FL3XH6QG2PWZQGYNEGRMPPMJSY3BL774Q6",
+  "market": "CBCDXDJYSVXOETHE2GFG63EZDKMWAL2XNGQEEK2DOTA6HTOKYO36WEKX",
+  "secondary": "CDNNRS6E55LYMVGK4DB3XMNVT4335ZPNPDHHMSBGXSWGNBGTEXK6AMGP",
+  "adapter": "CA7RCL5KQQEVPUW7ST34YU536EDXWTDHXDT5L2EK2H5LH7KLYTZI542O",
+  "inspect_feeds": {
+    "XLM": {"healthy": true, "error_code": 0, "fresh": "3/3", "spread_bps": 20, "pruned": 0, "secondary_age_secs": 211},
+    "BTC": {"healthy": true, "error_code": 0, "fresh": "3/3", "spread_bps": 13, "pruned": 0, "secondary_age_secs": 99},
+    "ETH": {"healthy": true, "error_code": 0, "fresh": "3/3", "spread_bps": 23, "pruned": 0, "secondary_age_secs": 106}
+  },
+  "markets_on_chain": 4,
+  "get_position_1": {"yes": "250000000", "no": "0", "claimed": true},
+  "place_bet_simulation": "clean, simulation only, no TX sent"
+}
