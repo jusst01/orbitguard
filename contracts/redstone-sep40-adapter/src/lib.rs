@@ -212,24 +212,26 @@ impl RedStoneSep40AdapterContract {
         let mut changed = false;
         for i in 0..sorted.len() {
             let pd = sorted.get(i).unwrap();
-            // Binary-search-free scan: ring is capped at 512.
-            let mut pos = ring.len();
+            // Binary search the sorted ring for pd.timestamp.
+            let mut lo = 0u32;
+            let mut hi = ring.len();
             let mut duplicate = false;
-            for j in 0..ring.len() {
-                let existing = ring.get(j).unwrap();
-                if existing.timestamp == pd.timestamp {
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                let existing_ts = ring.get(mid).unwrap().timestamp;
+                if existing_ts == pd.timestamp {
                     duplicate = true;
                     break;
-                }
-                if existing.timestamp > pd.timestamp {
-                    pos = j;
-                    break;
+                } else if existing_ts < pd.timestamp {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
                 }
             }
             if duplicate {
                 continue;
             }
-            ring.insert(pos, pd);
+            ring.insert(lo, pd);
             changed = true;
         }
         while ring.len() > cap {

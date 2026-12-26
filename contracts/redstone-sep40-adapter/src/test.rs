@@ -370,3 +370,44 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn m1_full_ring_merge_and_floor_cost_measured() {
+    // Astra round-2 evidence gap: execution cost at full 512 ring.
+    // Soroban default per-tx CPU budget is 100M instructions; assert the
+    // merge + floor scan stay far below it and print measured values.
+    let env = Env::default();
+    let mut ring: Vec<PriceData> = Vec::new(&env);
+    for i in 0..512u64 {
+        ring.push_back(PriceData { price: 10_000_000 + i as i128, timestamp: M1_EXPIRY_TS + i * 1_800 });
+    }
+    let mut candidates: Vec<PriceData> = Vec::new(&env);
+    for i in 0..65u64 {
+        candidates.push_back(PriceData {
+            price: 11_000_000 + i as i128,
+            timestamp: M1_EXPIRY_TS + (512 + i) * 1_800,
+        });
+    }
+    env.budget().reset_unlimited();
+    let cpu0 = env.budget().cpu_instruction_cost();
+    let mem0 = env.budget().memory_bytes_cost();
+    let changed = RedStoneSep40AdapterContract::merge_checkpoints(&mut ring, &candidates, 512);
+    let cpu_merge = env.budget().cpu_instruction_cost() - cpu0;
+    let mem_merge = env.budget().memory_bytes_cost() - mem0;
+    assert!(changed);
+    assert_eq!(ring.len(), 512);
+    let cpu1 = env.budget().cpu_instruction_cost();
+    let mut best: Option<PriceData> = None;
+    for i in 0..ring.len() {
+        RedStoneSep40AdapterContract::consider(&mut best, ring.get(i).unwrap(), M1_EXPIRY_TS + 300 * 1_800);
+    }
+    let cpu_floor = env.budget().cpu_instruction_cost() - cpu1;
+    assert!(best.is_some());
+    extern crate std;
+    std::println!(
+        "M1_COST merge_full_ring cpu={} mem={} floor_scan_512 cpu={}",
+        cpu_merge, mem_merge, cpu_floor
+    );
+    assert!(cpu_merge < 50_000_000, "merge cpu {} too high", cpu_merge);
+    assert!(cpu_floor < 50_000_000, "floor cpu {} too high", cpu_floor);
+}

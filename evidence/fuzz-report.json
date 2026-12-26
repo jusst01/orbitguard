@@ -1,6 +1,6 @@
 {
   "baseCommit": "8e1bb28229435a8e32c5e401eb7b56a89d11a3b9",
-  "generatedAt": "2026-12-26T08:17:57Z",
+  "generatedAt": "2026-12-26T08:24:25Z",
   "honestScopeNote": "Native Rust proptest crate (dev-dependency of contracts/oracle-guard) driving real cross-contract SEP-40 reads from three mock feeds through oracle-guard inspect_feeds / get_guarded_price on the Soroban test host. This is the native suite tracked in BM-2612-003; it does not replace the Node BigInt mirror (evidence/fuzz-math-10k.json). Contract lib code is unchanged from main 8e1bb28; only test code, the proptest dev-dependency, and Cargo.lock were added.",
   "reproduceCommand": "cargo test --workspace proptest_ -- --nocapture",
   "reproducibleBuild": {
@@ -125,16 +125,16 @@
   },
   "workspaceTests": {
     "command": "cargo test --workspace",
-    "note": "BM-2612-005 rerun 2026-12-26 rustc 1.100.1: 51 passed, 0 failed (oracle-guard 15, prediction-market 12, redstone-sep40-adapter 10 incl. M1 9-update, 10+/25-update and A/B/C full-window-merge expiry regressions, secondary-oracle 14)."
+    "note": "BM-2612-005 rerun 2026-12-26 rustc 1.100.1: 52 passed, 0 failed (oracle-guard 15, prediction-market 12, redstone-sep40-adapter 11 incl. M1 9-update, 10+/25-update, A/B/C full-window-merge regressions and full-ring cost measurement merge cpu=1,030,809 floor cpu=321,656, secondary-oracle 14). Proptest total 29,000 cases."
   },
   "m1AdapterBuild": {
     "command": "RUSTUP_TOOLCHAIN=1.100.1 stellar contract build --package redstone-sep40-adapter",
-    "contractIdTestnet": "CDGWREAQJA267EHFUA7ZYZVFEKAB6U55V2FSZ7JQ5A5F7QYLNLIUBEIY",
-    "wasmBytes": 7817,
-    "wasmHashSha256": "7d9cd47d4e243ff15d387288e324138629cac8ad8751c60e6e7c261bdadb3e58",
-    "uploadTx": "13c3f8dc4969572e60234af347ee6f3e7a5954d28e90846e67064f2c0a895e51",
-    "deployTx": "e9cf5c34f40be567b0c72b71ac37f33f98aed46b0b27fdad50ca2269f04293b8",
-    "initTx": "a07819f7e5455742d3778a6adb30f7d757812b53b2da9be2a366d7d9abad5bf1",
+    "contractIdTestnet": "CBT5B2WDVUGATHOC72XOCT2PMAT4ZJFNYQKBGPPDFM4ZANJB2JZE7BNV",
+    "wasmBytes": 7845,
+    "wasmHashSha256": "8c871636f1878a0196f6af5d34d0bc5aff191fd8133eea467a61d72af6610e91",
+    "uploadTx": "1bd80dbe363eba041e4c21ce9f0a98ba8e49d2309801dea69edbebc1b6a7009b",
+    "deployTx": "bbe06e95a4d25731d2d76263f95c5784647c268398bd6fef55b0485956700516",
+    "initTx": "b581b1eb2a5a4b0591a1a6be4b62ac807eb91a9972c0c89565dfb46108d0141e",
     "rustc": "1.100.1 (20ddd0171 2026-11-25)",
     "stellarCli": "30.1.0 (91ab0ef30cfe5c01264433970f496d54fac70b7a)"
   }
