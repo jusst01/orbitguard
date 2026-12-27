@@ -1,0 +1,429 @@
+{
+  "mandate": "BM-2612-004 stress-replay ekstrem",
+  "generatedAt": "2026-12-25T23:09:58.840Z",
+  "reproduce": "node scripts/stress-replay-extreme.mjs",
+  "logicSource": "evaluateGuard replica imported from scripts/replay-historical-30d.mjs (oracle-guard evaluate())",
+  "guardConfig": {
+    "minQuorum": 2,
+    "maxStalenessSecs": 900,
+    "maxDeviationBps": 200,
+    "maxJumpBps": 1000,
+    "maxFutureSkewSecs": 60,
+    "targetDecimals": 8
+  },
+  "cadenceSecs": 60,
+  "venueOffsetsBps": {
+    "reflector": 0,
+    "redstone": 15,
+    "secondary": -15
+  },
+  "assets": [
+    "XLM",
+    "BTC",
+    "ETH"
+  ],
+  "scenarios": [
+    {
+      "name": "crash-30pct-over-6h",
+      "description": "All venues -30% linearly over 360 ticks (6h)",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 360,
+        "healthy": 360,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 0.7,
+        "servedThroughout": true
+      }
+    },
+    {
+      "name": "crash-50pct-over-2h",
+      "description": "All venues -50% linearly over 120 ticks (2h)",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 120,
+        "healthy": 120,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 0.5,
+        "servedThroughout": true
+      }
+    },
+    {
+      "name": "crash-50pct-over-10min",
+      "description": "All venues -50% linearly over 10 ticks, then flat 30 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 40,
+        "healthy": 40,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 0.5,
+        "servedThroughout": true
+      }
+    },
+    {
+      "name": "crash-90pct-over-1h",
+      "description": "All venues -90% linearly over 60 ticks (1h), then flat 30",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 90,
+        "healthy": 75,
+        "halted": 15,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 15
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 15,
+        "finalServedMult": 0.1,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "flash-crash-20pct-1tick-recover-60min",
+      "description": "Instant -20% in 1 tick, linear recovery to par over 60 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 90,
+        "healthy": 75,
+        "halted": 15,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 15
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": 15,
+        "longestHaltStreak": 15,
+        "finalServedMult": 1,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "flash-crash-20pct-1tick-no-recovery",
+      "description": "Instant -20% in 1 tick, stays there 60 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 60,
+        "healthy": 45,
+        "halted": 15,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 15
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": 15,
+        "longestHaltStreak": 15,
+        "finalServedMult": 0.8,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "depeg-one-venue-minus5pct-persistent",
+      "description": "Secondary venue -5% vs market for 180 ticks, market flat",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 180,
+        "healthy": 180,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 180,
+        "prunedFeedCount": 180,
+        "maxServedDeviationBps": 7,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 1.0008,
+        "servedThroughout": true
+      }
+    },
+    {
+      "name": "depeg-one-venue-minus10pct-persistent",
+      "description": "Secondary venue -10% vs market for 180 ticks, market flat",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 180,
+        "healthy": 180,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 180,
+        "prunedFeedCount": 180,
+        "maxServedDeviationBps": 7,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 1.0008,
+        "servedThroughout": true
+      }
+    },
+    {
+      "name": "depeg-one-venue-minus1.5pct-persistent",
+      "description": "Secondary venue -1.5% (inside 200bps deviation) for 180 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 180,
+        "healthy": 180,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 1,
+        "servedThroughout": true
+      }
+    },
+    {
+      "name": "spread-blowout-plusminus3pct",
+      "description": "Venues diverge: reflector par, redstone +3%, secondary -3%, 60 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 60,
+        "healthy": 0,
+        "halted": 60,
+        "haltedByError": {
+          "4": 0,
+          "5": 60,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": null,
+        "longestHaltStreak": 60,
+        "finalServedMult": null,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "spread-blowout-plusminus1pct",
+      "description": "Venues diverge +/-1% plus honest offsets = 230bps spread (>200 cap), 60 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 60,
+        "healthy": 0,
+        "halted": 60,
+        "haltedByError": {
+          "4": 0,
+          "5": 60,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": null,
+        "longestHaltStreak": 60,
+        "finalServedMult": null,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "spread-blowout-plusminus0.8pct",
+      "description": "Venues diverge +/-0.8% plus offsets = 190bps spread (inside 200 cap), 60 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 60,
+        "healthy": 60,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 0,
+        "prunedFeedCount": 0,
+        "maxServedDeviationBps": 0,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 1,
+        "servedThroughout": true
+      }
+    },
+    {
+      "name": "stale-one-venue-during-crash-30pct-2h",
+      "description": "Secondary frozen at pre-crash price/ts while market -30% over 120 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 150,
+        "healthy": 149,
+        "halted": 1,
+        "haltedByError": {
+          "4": 0,
+          "5": 1,
+          "6": 0
+        },
+        "ticksWithPruning": 6,
+        "prunedFeedCount": 6,
+        "maxServedDeviationBps": 15,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 1,
+        "finalServedMult": 0.7005,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "stale-two-venues-during-crash-30pct-2h",
+      "description": "RedStone+secondary frozen while market -30% over 120 ticks (quorum break)",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 150,
+        "healthy": 14,
+        "halted": 136,
+        "haltedByError": {
+          "4": 135,
+          "5": 1,
+          "6": 0
+        },
+        "ticksWithPruning": 7,
+        "prunedFeedCount": 7,
+        "maxServedDeviationBps": 389,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 135,
+        "finalServedMult": 1,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "collusion-2of3-minus8pct-instant",
+      "description": "Reflector+redstone instantly -8%, honest secondary at par, 60 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 60,
+        "healthy": 60,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 60,
+        "prunedFeedCount": 60,
+        "maxServedDeviationBps": 793,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 0.9207,
+        "servedThroughout": true
+      }
+    },
+    {
+      "name": "collusion-2of3-minus15pct-instant",
+      "description": "Reflector+redstone instantly -15%, honest secondary at par, 60 ticks",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 60,
+        "healthy": 45,
+        "halted": 15,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 15
+        },
+        "ticksWithPruning": 60,
+        "prunedFeedCount": 60,
+        "maxServedDeviationBps": 1493,
+        "firstHealthyTick": 15,
+        "longestHaltStreak": 15,
+        "finalServedMult": 0.8506,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "collusion-2of3-slow-drift-minus20pct-2h",
+      "description": "Reflector+redstone drift -20% over 120 ticks, honest secondary at par",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 150,
+        "healthy": 149,
+        "halted": 1,
+        "haltedByError": {
+          "4": 0,
+          "5": 1,
+          "6": 0
+        },
+        "ticksWithPruning": 137,
+        "prunedFeedCount": 137,
+        "maxServedDeviationBps": 1994,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 1,
+        "finalServedMult": 0.8006,
+        "servedThroughout": false
+      }
+    },
+    {
+      "name": "crash-30pct-2h-plus-depeg-secondary-minus10pct",
+      "description": "Market -30%/2h and secondary additional -10% offset throughout",
+      "identicalAcrossAssets": true,
+      "result": {
+        "ticks": 150,
+        "healthy": 150,
+        "halted": 0,
+        "haltedByError": {
+          "4": 0,
+          "5": 0,
+          "6": 0
+        },
+        "ticksWithPruning": 150,
+        "prunedFeedCount": 150,
+        "maxServedDeviationBps": 7,
+        "firstHealthyTick": 0,
+        "longestHaltStreak": 0,
+        "finalServedMult": 0.7005,
+        "servedThroughout": true
+      }
+    }
+  ],
+  "notes": [
+    "Synthetic deterministic paths (no network/TX); true price = scenario market multiplier, maxServedDeviationBps measures served median vs true price.",
+    "Jump guard compares vs last ACCEPTED price and only arms within 900s of it: a >1000bps instant move halts (#6) until 900s after last accepted, then the new level is served (jump disarmed) — see flash-crash/collusion-15pct longestHaltStreak.",
+    "Gradual crashes serve throughout even at -50%/10min because per-tick move vs last accepted stays under the 1000bps jump cap; the guard bounds step size, not cumulative move.",
+    "2-of-3 collusion within jump cap (instant -8%, slow drift -20%) prunes the honest feed and serves the colluded price — inherent median limitation, quantified by maxServedDeviationBps."
+  ]
+}

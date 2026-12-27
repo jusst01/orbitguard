@@ -54,34 +54,34 @@ interface OverviewViewProps {
 
 const COMPARISON_ROWS = [
   {
-    dimension: "Oracle feed integrity",
-    standard: "Relies on 1 unverified price feed",
+    dimension: "Dispute & scam-wick risk",
+    standard: "Single-oracle wicks or UMA whale votes (Polymarket) can settle pools wrong",
     bellmark:
-      "3-feed SEP-40 quorum: Reflector + RedStone MultiFeed Adapter + CAP-87 ML-DSA-44 post-quantum secondary oracle (Kraken/Coinbase/Bitstamp)",
+      "Zero-dispute 3-feed quorum (Reflector + RedStone M1 + CAP-87 ML-DSA-44): single-feed spoofs are pruned (2/3 healthy); >200 bps divergence halts fail-closed",
   },
   {
-    dimension: "Price manipulation & spoofing",
-    standard: "Single bad tick settles entire pool to the wrong side permanently",
+    dimension: "vs. 0DTE & AMM options",
+    standard: "Wide spreads, IV/theta crush, complex Greeks & toxic-flow LP losses (Lyra/Hegic)",
     bellmark:
-      "Active outlier pruning keeps markets healthy (2/3) on single-feed spoofs; circuit breaker halts on quorum breach or >200 bps divergence (#5 / #15)",
+      "Zero-LP, zero-Greeks pari-mutuel micro-options (XLM + USDC SAC) ideal for Stellar FX & RWA spreads, with 100% auto-refund on 1-sided pools",
   },
   {
     dimension: "Settlement timing fairness",
     standard: "Spot-at-settle lets callers wait for price to cross strike after expiry",
     bellmark:
-      "Historical expiry settlement via get_guarded_price_at(asset, expiry_time) with strictly monotonic oracle history (FIX-1) and future-ts rejection (FIX-2)",
+      "Historical expiry settlement via get_guarded_price_at(asset, expiry_time) backed by 512-entry RedStone checkpoint ring (Astra M1 CLOSED) & FIX-1/FIX-2",
   },
   {
-    dimension: "Prolonged oracle outage",
-    standard: "Markets stay frozen or can be grief-refunded when healthy",
+    dimension: "Economics & outage safety",
+    standard: "0% sustainability, no keeper incentives, or grief-refunds when healthy",
     bellmark:
-      "Permissionless emergency refund unlocks after expiry + 1,800s grace ONLY when expiry snapshot is unhealthy (Error #17 blocks healthy griefing)",
+      "Live 50 bps fee (25 bps keeper bounty + 25 bps treasury) + Error #17 anti-griefing refund after 1,800s grace; future Phase 4 Bonded PQ Relayer Network",
   },
   {
     dimension: "Protocol 30 & empirical rigor",
-    standard: "No post-quantum crypto, duplicate timestamps fail, zero replay data",
+    standard: "No post-quantum crypto, minimal unit tests, zero replay data",
     bellmark:
-      "Native CAP-87 ML-DSA-44 verify, CAP-0088 safe timestamps, 30-day multi-venue replay (2,163 hourly ticks), 34+ Rust tests & 30d TTLs",
+      "Native CAP-87 ML-DSA-44, Stellar Registry @3.1.0, 52/52 Rust tests, 29,000 native proptest, 30d + 18-scenario stress replay & 0C/0H/0M/0L Astra functional closure",
   },
 ];
 
@@ -336,7 +336,7 @@ export function OverviewView({
                   onClick={() => onNavigate("proofs")}
                   className="font-semibold text-accent-text underline underline-offset-2 hover:text-accent-solid"
                 >
-                  Audit V3.1 Contracts, 25k Proptest &amp; Registry →
+                  Audit V3.1 Contracts, 29k Proptest &amp; Registry →
                 </button>
               )}
             </div>

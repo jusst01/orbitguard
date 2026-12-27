@@ -143,17 +143,18 @@ export const CONTRACT_REGISTRY: ContractRegistryEntry[] = [
   {
     key: "redstoneAdapter",
     name: "redstone-sep40-adapter",
-    role: "RedStone MultiFeed → SEP-40 Wrapper (V3.1)",
+    role: "RedStone MultiFeed → SEP-40 Wrapper (V3.1 · M1 Checkpoint)",
     id: CONTRACTS.redstoneAdapter,
     kind: "bellmark",
-    wasmBytes: 5662,
+    wasmBytes: 7845,
     wasmHash:
-      "0433a272ae4fbc9883ebd823a5ffbca1978c795b39686073ab4bf3e5973a5297",
+      "8c871636f1878a0196f6af5d34d0bc5aff191fd8133eea467a61d72af6610e91",
     deployTx:
-      "0c68b6c6cac5c6ca7976a3ac9629e646f7bd3d10bd11ab0597f3b18ca25f5ce2",
-    initTx: "already-initialized-first-run",
+      "bbe06e95a4d25731d2d76263f95c5784647c268398bd6fef55b0485956700516",
+    initTx:
+      "b581b1eb2a5a4b0591a1a6be4b62ac807eb91a9972c0c89565dfb46108d0141e",
     summary:
-      "Wraps RedStone's live Testnet MultiFeed contract into standard SEP-40 for XLM, BTC, and ETH with overflow-safe U256→i128 conversion, ms→s timestamps, and conversion-first newest_valid fallback (LOW-1).",
+      "Wraps RedStone Testnet MultiFeed into SEP-40 (XLM/BTC/ETH) with conversion-first newest_valid fallback (LOW-1) and a 512-entry binary-search checkpoint ring closing Astra M1.",
   },
   {
     key: "reflectorOracle",
@@ -214,12 +215,30 @@ export const VERIFIED_PROOF_TXS: VerifiedProofTx[] = [
     category: "lifecycle",
   },
   {
-    id: "rs-staleness",
-    step: "RedStone per-feed staleness set",
-    action: "oracle-guard::set_feed_staleness (86,400s)",
-    outcome: "Aligned RedStone Push heartbeat with 900s fast feeds for 3/3 uptime",
+    id: "m1-wired",
+    step: "M1 checkpoint adapter wired on-chain",
+    action: "oracle-guard::update_feeds (CBT5B2…7BNV)",
+    outcome: "Replaced 10-record limit with 512-entry binary-search checkpoint ring (Astra M1 CLOSED)",
     txHash:
-      "991b570d32aaea44aaef354bef38071e740e426386422c4e431fc5c77aad7472",
+      "3b46717890635ffb2aeff3c9f7951f927eeafede4ada9317466074d498b2de1e",
+    category: "lifecycle",
+  },
+  {
+    id: "m1-checkpoint",
+    step: "RedStone M1 XLM checkpoint stored",
+    action: "redstone-sep40-adapter::checkpoint (XLM)",
+    outcome: "Merged full source window into 512-entry persistent ring (first capture: 10 historical records)",
+    txHash:
+      "971718e5326b7da62109b98a65899baede5aa2a21f030b8bd469dcb32b51ce20",
+    category: "lifecycle",
+  },
+  {
+    id: "rs-staleness",
+    step: "RedStone M1 per-feed staleness set",
+    action: "oracle-guard::set_feed_staleness (CBT5B2…, 86,400s)",
+    outcome: "Aligned M1 checkpoint adapter heartbeat with 900s fast feeds for 3/3 uptime",
+    txHash:
+      "7df0768188fd133907fe33945c7586ac643ff24d6ddbb63aa4e9b30a5ad3f3d9",
     category: "lifecycle",
   },
   {

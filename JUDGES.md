@@ -46,7 +46,9 @@ Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` hea
 | **Pre-audit fixes `FIX-1/2/3` verified** | `FIX-1` monotonic timestamps (`#8` in `secondary-oracle`), `FIX-2` reject zero/future `target_timestamp` (`#7` in `oracle-guard` — live RPC confirmed), `FIX-3` preserve `feed_staleness_secs` on `update_feeds` |
 | **30-day multi-venue replay (2,163 hourly ticks)** | `node scripts/replay-historical-30d.mjs` → [`evidence/replay-report.json`](./evidence/replay-report.json) (`0` natural false halts; `2,157/2,157` spoofed ticks pruned in 3-feed mode; `2,157/2,157` halted `#5` in 2-feed mode) |
 | **Stellar Registry Testnet (Reproducible Build)** | `unverified/bellmark-oracle-guard@3.1.0` · WASM `c912309f…e846` (`17,868 B`, `rustc 1.100.1`, byte-identical to deployed `CBX7G7…YO2Y`) · TX [`f5b5b5cd…`](https://stellar.expert/explorer/testnet/tx/f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c) |
-| **Native Rust `proptest` 25,000 cases (Soroban Host)** | [`evidence/fuzz-report.json`](./evidence/fuzz-report.json) (`25,000/25,000 PASS`: `oracle-guard` 12k, `prediction-market` 8k, `redstone-sep40-adapter` 3k, `secondary-oracle` 2k) |
+| **Native Rust `proptest` 29,000 cases + 52/52 tests** | [`evidence/fuzz-report.json`](./evidence/fuzz-report.json) (`29,000/29,000 PASS` across 4 V3.1 contracts; `52/52` workspace tests `rustc 1.100.1`; M1 512-entry checkpoint ring `CBT5B2…` wired TX `3b467178…`) |
+| **18-scenario extreme stress replay** | `node scripts/stress-replay-extreme.mjs` → [`evidence/stress-replay-report.json`](./evidence/stress-replay-report.json) (30–90% crashes, 20% flash-crash, depegs, ±3% spread blowouts, collusion) |
+| **External Astra Functional Verification (`BM-2612-005`)** | `gpt-6.3-astra @ 1df0e26`: **all 7 criteria CLOSED (`0C / 0H / 0M / 0L`)** (static functional scope; runtime adversarial scope noted openly) |
 | **50 bps Fee Split & Multi-Collateral Proof (V3.1)** | Market `#1` XLM ([settle `d1b9808e…`](https://stellar.expert/explorer/testnet/tx/d1b9808e0745e4475dba0a5147826753235b2d9570b3c791f49e9333abe58a68), `1.25M` keeper + `1.25M` treasury) · Market `#5` USDC SAC ([settle `0c67236f…`](https://stellar.expert/explorer/testnet/tx/0c67236f515d4788fce0d6d25874d01b76dee179e26ece6769cf6d657ea39264), `50k` keeper + `50k` treasury) |
 | **Deterministic 12,000-case CI mirror (Node BigInt)** | `node scripts/fuzz-invariants-10k.mjs` → [`evidence/fuzz-math-10k.json`](./evidence/fuzz-math-10k.json) (`12,000/12,000 PASS`) |
 | **Internal security audit (Gemini Neon XHigh, 5 `.rs` files @ `49f5306`)** | [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) — **`CRITICAL: 0 \| HIGH: 0 \| MEDIUM: 0 \| LOW: 3 \| INFO: 4`** (`GO` for Testnet; Mainnet gated) |
@@ -58,6 +60,7 @@ Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` hea
 ## 3. Honest Disclosures & Pending Pre-Mainnet Gates
 
 - **Historical retention window (`DOC-5`):** Reflector Testnet keeps ~20–22h of 5-minute buckets, RedStone MultiFeed keeps 10 records/feed, and `secondary-oracle` keeps a 64-snapshot ring buffer. Markets left unsettled beyond those windows fall back safely to `trigger_emergency_refund()` (100% principal refund).
-- **In-flight pre-Mainnet items (tracked openly — not yet claimed done):**
-  - **`BM-2612-005`**: Close Astra **`M1`** (`redstone-sep40-adapter` 10-record history limit + 9/10-update boundary tests) and complete final **Hermes #1 Astra V3.1 delta re-audit** targeting **`GO — 0C / 0H / 0M`**
-  - Optional read-only Mainnet `oracle-guard` deployment ([`docs/MAINNET-READONLY-PLAN.md`](./docs/MAINNET-READONLY-PLAN.md)) — strictly gated post-Astra `GO` + team ACC
+- **In-flight & roadmap disclosures:**
+  - External `gpt-6.3-astra` static functional review (`BM-2612-005 @ 1df0e26`) confirmed `0C / 0H / 0M / 0L` across all 7 criteria; runtime adversarial penetration testing precedes high-TVL Mainnet options markets.
+  - Read-only Mainnet `oracle-guard` deployment (`docs/MAINNET-READONLY-PLAN.md`, zero user custody) & 1080p demo video are tracked in `BM-2612-006`.
+  - Long-term sustainability: **Phase 4 Bonded Post-Quantum Relayer Network** (slashable `XLM`/`USDC` or `$BELL` utility bonds earning a share of the `25 bps` treasury settlement fee).

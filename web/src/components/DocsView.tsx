@@ -158,9 +158,14 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
             Bellmark occupies two complementary layers in the Stellar DeFi
-            stack: a flagship zero-LP-risk binary options venue settling at
-            historical expiry and a reusable 3-feed multi-oracle circuit-breaker
-            primitive any Soroban protocol can call in 6 lines of Rust.
+            stack: a flagship{" "}
+            <strong className="text-text-primary">
+              zero-dispute, zero-LP binary micro-options venue
+            </strong>{" "}
+            solving Polymarket/UMA dispute risk, scam-wick liquidations, and
+            0DTE/AMM-LP complexity — and a reusable 3-feed multi-oracle
+            circuit-breaker primitive any Soroban protocol can call in 6 lines
+            of Rust.
           </p>
 
           {/* 3-Layer Vertical Stack Flow */}
@@ -393,13 +398,17 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
 
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
-            Bellmark V3 is verified by{" "}
+            Bellmark V3.1 is verified by{" "}
             <strong className="text-text-primary">
-              34 Rust unit &amp; security regression tests
+              52 Rust unit, security regression &amp; property tests
             </strong>{" "}
-            (31 Slice A + 3 FIX-1/2/3 regressions) covering CAP-87 ML-DSA-44,
-            RedStone MultiFeed SEP-40 conversion, monotonic timestamps, outlier
-            pruning, historical expiry settlement, and anti-griefing refunds:
+            plus{" "}
+            <strong className="text-text-primary">
+              29,000 native Rust proptest cases
+            </strong>{" "}
+            across all 4 contracts — covering CAP-87 ML-DSA-44, RedStone 512-entry
+            checkpoint ring (M1), U256 <code className="font-mono">mul_div</code>{" "}
+            claim math (M2), 50 bps keeper/treasury fee split, and anti-griefing refunds:
           </p>
 
           <div className="overflow-x-auto rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-xs leading-[1.7] text-text-primary">
@@ -594,27 +603,28 @@ export function DocsView({ onNavigate }: DocsViewProps) {
 
             <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
               <h3 className="text-sm font-semibold text-text-primary">
-                Permissionless Settlement &amp; Keeper Bounties
+                Permissionless Settlement &amp; Live 50 bps Fee Split
               </h3>
               <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                <code className="font-mono">settle(market_id)</code> has zero
-                admin gate. For Mainnet, a configurable 50 bps settlement fee
-                splits between permissionless settlement keepers (covering gas +
-                bounty so bots settle promptly at expiry) and multi-region
-                oracle infrastructure.
+                <code className="font-mono">settle(keeper, market_id)</code> has
+                zero admin gate and runs live in V3.1 with a configurable{" "}
+                <strong className="text-text-primary">50 bps fee</strong> (hard-cap
+                200 bps): <strong className="text-text-primary">25 bps</strong>{" "}
+                paid immediately to the settlement keeper +{" "}
+                <strong className="text-text-primary">25 bps</strong> to protocol
+                treasury (0% on 1-sided refunds).
               </p>
             </div>
 
             <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4">
               <h3 className="text-sm font-semibold text-text-primary">
-                Live 3-Feed Outlier Pruning (Expandable to 16 Feeds)
+                Zero-Dispute vs. UMA/Polymarket &amp; Zero-LP Micro-Options
               </h3>
               <p className="mt-1.5 text-xs leading-[1.55] text-text-secondary">
-                <code className="font-mono">oracle-guard</code> V3 runs live
-                with Reflector SEP-40, RedStone MultiFeed adapter, and our
-                ML-DSA-44/Ed25519 oracle — pruning single-feed outliers when ≥3
-                feeds are fresh and supporting up to 16 SEP-40 feeds without
-                redeploying!
+                No whale-vote resolution disputes, no IV/theta crush, and no
+                toxic-flow AMM LP losses — ideal for Stellar FX (EUR/JPY), crypto,
+                and RWA spreads powered by per-market XLM &amp; USDC SAC
+                collateral.
               </p>
             </div>
 
@@ -654,20 +664,20 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           <ul className="max-w-[68ch] space-y-2.5 text-sm leading-[1.55] text-text-secondary">
             {[
               {
-                gap: "Historical retention window & keeper liveness (DOC-5)",
-                fix: "Reflector Testnet retains ~20–22 hours of 5-minute buckets, RedStone MultiFeed stores 10 historical records per feed, and secondary-oracle maintains a 64-snapshot ring buffer. Markets left unsettled beyond those retention windows gracefully fall back to permissionless trigger_emergency_refund() (100% principal safe, assuming keeper/caller settlement within the retention window).",
+                gap: "Keeper checkpoint cadence & retention windows (M1 CLOSED)",
+                fix: "Reflector Testnet retains ~20–22h of 5-minute buckets, secondary-oracle retains 64 snapshots, and RedStone M1 adapter (CBT5B2…7BNV) now maintains a 512-entry binary-search checkpoint ring (capturing up to 10 source records per keeper call). Markets unsettled past retention fall back safely to permissionless trigger_emergency_refund() (100% principal safe).",
               },
               {
                 gap: "Permissionless Testnet Chaos Lab (lab_mode: true) & single testnet admin/relayer key",
-                fix: "On Testnet, set_lab_override/clear_lab_override are intentionally permissionless for Judge Wallet demos. In V3, lastprice() strictly gates on lab_mode == true and disable_lab_mode() atomically deletes all active overrides. Mainnet deploys a sealed build with multisig + timelock admin and KMS-isolated PQ/Ed25519 signing keys.",
+                fix: "On Testnet, set_lab_override/clear_lab_override are intentionally permissionless for Judge Wallet demos. lastprice() strictly gates on lab_mode == true and disable_lab_mode() atomically deletes all active overrides. Mainnet deploys a sealed build with multisig + timelock admin and Phase 4 Bonded Post-Quantum Relayers.",
               },
               {
                 gap: "Testnet Judge Wallet sessionStorage & write-path storage TTL extensions",
                 fix: "The 1-Click Testnet Judge Wallet stores an ephemeral Friendbot testnet burner secret in browser sessionStorage (strictly Testnet-only; Mainnet supports external wallets such as Freighter only). 30-day storage TTL bumps trigger on write paths plus automatic frontend restorePreamble recovery.",
               },
               {
-                gap: "Single collateral asset (Native XLM SAC) on Testnet",
-                fix: "Parameterize collateral_token per market in a future release so traders can settle in USDC / EURC SAC alongside Native XLM.",
+                gap: "Static functional audit scope (BM-2612-005)",
+                fix: "External gpt-6.3-astra review verified all 7 functional criteria CLOSED (0C/0H/0M/0L) on the 5 core Rust files. External runtime adversarial penetration testing precedes high-TVL Mainnet options markets.",
               },
             ].map((item) => (
               <li
@@ -713,42 +723,42 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             {[
               {
                 phase: "Phase 1 · Live Now (Dec 2026)",
-                title: "Protocol 30 V3 Post-Quantum Testnet & Attack Lab",
+                title: "Bellmark V3.1 Protocol 30 Testnet & Attack Lab",
                 status: "SHIPPED",
                 points: [
-                  "4 V3 Soroban contracts (RedStone adapter + CAP-87 ML-DSA-44 + historical settle) with 30-day TTLs",
-                  "30-day multi-venue replay (2,163 hourly ticks; 0 false halts; 2,157/2,157 spoofs pruned)",
-                  "Interactive ±200 bps Corridor Chart, 3-Feed Quorum Matrix, Chaos Lab & Dark Mode",
+                  "4 V3.1 contracts (M1 512-entry RedStone checkpoint + CAP-87 ML-DSA-44 + 50 bps keeper/treasury fee + XLM/USDC SAC)",
+                  "52/52 Rust tests, 29,000 native proptest, Stellar Registry @3.1.0 & 0C/0H/0M/0L Astra functional closure",
+                  "30-day multi-venue replay (2,163 ticks) + 18-scenario extreme crash/depeg stress replay",
                 ],
               },
               {
                 phase: "Phase 2 · Q1 2027",
-                title: "USDC / EURC SAC Collateral & 5-Feed Quorum",
+                title: "Mainnet Read-Only Guard & Circle USDC/EURC Micro-Options",
                 status: "NEXT",
                 points: [
-                  "USDC & EURC SAC stablecoin markets + autonomous 15m/1h/24h epoch factory",
-                  "Reflector Stellar DEX + Pyth/Band adapters expanding live 3-feed pruning to 5-of-5",
-                  "Extended archive-backed historical retention beyond 20h/64-snapshot windows",
+                  "Zero-custody read-only oracle-guard on Stellar Mainnet Protocol 30 (Reflector + RedStone)",
+                  "Circle USDC & EURC SAC FX/crypto micro-options with autonomous 5m/1h/24h epoch factory",
+                  "Expand live 3-feed outlier pruning to 5-feed quorum (Reflector DEX + Pyth/Chainlink)",
                 ],
               },
               {
                 phase: "Phase 3 · Q2 2027",
-                title: "Mainnet Launch & Keeper Economy",
+                title: "Mainnet Venue Launch & Keeper Economy",
                 status: "PLANNED",
                 points: [
-                  "External Soroban audit + Proptest stateful invariant fuzzing",
-                  "Mainnet deploy with irreversible disable_lab_mode() & multi-sig admin",
-                  "Permissionless keeper settlement bounties & Horizon/Mercury P&L indexer",
+                  "Sealed Mainnet deploy (irreversible disable_lab_mode(), multisig + timelock admin)",
+                  "Independent runtime penetration test + Horizon/Mercury P&L & keeper leaderboard indexer",
+                  "Stellar RWA, commodities, and emerging-market FX binary spreads",
                 ],
               },
               {
                 phase: "Phase 4 · Q3 2027+",
-                title: "Open-Source oracle-guard Crate & RWA Markets",
+                title: "Bonded Post-Quantum Relayer Network & Slashing",
                 status: "VISION",
                 points: [
-                  "Published crates.io SDK for Stellar lending, perps, and structured vaults",
-                  "FX, commodities, and Stellar RWA binary spreads",
-                  "Institutional webhooks & SDK monitoring dashboards",
+                  "Independent CAP-87 ML-DSA-44 operators lock a slashable XLM/USDC (or $BELL utility) bond",
+                  "Automated slashing when a feed is repeatedly pruned as an outlier by oracle-guard",
+                  "Honest operators share the 25 bps treasury fee — sustainable decentralization + crates.io SDK",
                 ],
               },
             ].map((item) => (
@@ -783,7 +793,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
 
           <div className="rounded-xl border border-border-subtle bg-bg-sunken p-4 font-mono text-[11px] text-text-muted break-all">
-            Verified Protocol 30 V3 Contracts · Guard:{" "}
+            Verified Protocol 30 V3.1 Contracts · Guard:{" "}
             <span className="text-text-primary">{CONTRACTS.oracleGuard}</span> ·
             Market:{" "}
             <span className="text-text-primary">

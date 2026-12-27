@@ -20,6 +20,16 @@ import { truncateAddress } from "@/lib/format";
 import replayReport from "@/data/replay-report.json";
 import fuzzReport from "@/data/fuzz-math-10k.json";
 import rustFuzzReport from "@/data/fuzz-report.json";
+import stressReplay from "@/data/stress-replay-report.json";
+
+const FEATURED_STRESS_SCENARIOS = new Set([
+  "crash-50pct-over-2h",
+  "crash-90pct-over-1h",
+  "flash-crash-20pct-1tick-recover-60min",
+  "depeg-one-venue-minus10pct-persistent",
+  "spread-blowout-plusminus3pct",
+  "crash-30pct-2h-plus-depeg-secondary-minus10pct",
+]);
 
 export interface SessionTxEntry {
   id: string;
@@ -169,7 +179,7 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
                       }`}
                     >
                       {entry.kind === "bellmark"
-                        ? "Bellmark V3 WASM"
+                        ? "Bellmark V3.1 WASM"
                         : "External Testnet"}
                     </span>
                   </div>
@@ -463,12 +473,67 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
         </div>
       </section>
 
-      {/* 25,000-Case Native Rust Proptest Fuzzing */}
+      {/* 18-Scenario Extreme Stress Replay */}
       <section className="surface-card rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <h2 className="text-xl font-semibold leading-[1.2] tracking-[-0.015em] text-text-primary">
-              25,000-case native Rust proptest fuzzing (Soroban host)
+              Extreme stress replay (18 adversarial scenarios)
+            </h2>
+            <p className="mt-1 max-w-[68ch] text-sm leading-[1.5] text-text-secondary">
+              Crash, flash-crash, single-venue depeg, stale-feed, collusion, and
+              spread-blowout simulations (
+              <code className="font-mono text-xs text-text-primary">
+                {stressReplay.reproduce}
+              </code>
+              ; 6 representative scenarios below).
+            </p>
+          </div>
+          <span className="rounded-md bg-accent-subtle px-2.5 py-1 font-mono text-xs font-semibold text-accent-text">
+            {stressReplay.scenarios.length} scenarios · 3 assets
+          </span>
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[660px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-separator font-semibold uppercase tracking-[0.05em] text-text-muted">
+                <th className="py-2.5 pr-4">Scenario</th>
+                <th className="py-2.5 pr-4">Condition</th>
+                <th className="py-2.5 pr-4">Healthy / Halted</th>
+                <th className="py-2.5 text-right">Pruned Ticks</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-separator font-mono text-text-primary">
+              {stressReplay.scenarios
+                .filter((s) => FEATURED_STRESS_SCENARIOS.has(s.name))
+                .map((s) => (
+                  <tr key={s.name}>
+                    <td className="py-3 pr-4 text-accent-text whitespace-nowrap">
+                      {s.name}
+                    </td>
+                    <td className="py-3 pr-4 font-sans text-[0.8125rem] text-text-secondary">
+                      {s.description}
+                    </td>
+                    <td className="py-3 pr-4 tabular whitespace-nowrap">
+                      {s.result.healthy} / {s.result.halted} (of {s.result.ticks})
+                    </td>
+                    <td className="py-3 text-right tabular whitespace-nowrap">
+                      {s.result.ticksWithPruning}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Native Rust Proptest Fuzzing */}
+      <section className="surface-card rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-semibold leading-[1.2] tracking-[-0.015em] text-text-primary">
+              {rustFuzzReport.totals.cases.toLocaleString("en-US")}-case native Rust proptest fuzzing (Soroban host)
             </h2>
             <p className="mt-1 max-w-[68ch] text-sm leading-[1.5] text-text-secondary">
               Executed across all 4 V3.1 contracts with{" "}
@@ -528,15 +593,18 @@ export function ProofsView({ sessionTxs }: ProofsViewProps) {
           </table>
         </div>
         <p className="mt-3 text-xs leading-[1.5] text-text-muted">
-          <strong className="text-text-secondary">Audit status:</strong> Internal
-          Neon XHigh (<code className="font-mono">docs/SECURITY-AUDIT.md</code>):{" "}
-          0C / 0H / 0M / 3L / 4I (LOW-1/2/3 patched in V3.1). External Blind Audit
-          (Hermes #1 Astra on V3): 0C / 0H / 2M / 0L —{" "}
-          <strong className="text-text-secondary">M2</strong> (U256{" "}
-          <code className="font-mono">mul_div</code>) patched in V3.1;{" "}
-          <strong className="text-text-secondary">M1</strong> (RedStone history
-          depth) &amp; final Astra delta re-audit queued in{" "}
-          <code className="font-mono">BM-2612-005</code>.
+          <strong className="text-text-secondary">Audit status:</strong> External{" "}
+          <code className="font-mono">gpt-6.3-astra</code> review (
+          <code className="font-mono">BM-2612-005 @ 1df0e26</code>, 5 core Rust
+          files) verified all 7 functional criteria{" "}
+          <strong className="text-text-secondary">CLOSED</strong> (M1, M2,
+          LOW-1/2/3, 50 bps fee-split, collateral_token) with{" "}
+          <strong className="text-text-secondary">
+            0 CRITICAL · 0 HIGH · 0 MEDIUM · 0 LOW
+          </strong>{" "}
+          (static functional scope; runtime adversarial scope noted in review).{" "}
+          <strong className="text-text-secondary">52/52 workspace tests</strong>{" "}
+          passing (<code className="font-mono">rustc 1.100.1</code>).
         </p>
       </section>
     </div>
