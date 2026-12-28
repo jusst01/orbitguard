@@ -534,3 +534,13 @@ export function explorerContractUrl(contractId: string): string {
 export function explorerAccountUrl(address: string): string {
   return `${STELLAR_CONFIG.explorerBase}/account/${address}`;
 }
+
+export const MAINNET_GUARD = {
+  contractId: "CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF",
+  rpcUrl: "https://mainnet.sorobanrpc.com",
+  networkPassphrase: "Public Global Stellar Network ; September 2015",
+  explorerUrl:
+    "https://stellar.expert/explorer/public/contract/CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF",
+  feedLabel: "Reflector External",
+  deployedAt: "2026-12-28",
+} as const;

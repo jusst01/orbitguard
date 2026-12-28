@@ -31,6 +31,7 @@ import { formatAge } from "@/lib/format";
 import replayReport from "@/data/replay-report.json";
 import type { WorkspaceTab } from "./Header";
 import { type AttackPreviewMode, MarketOracleChart } from "./MarketOracleChart";
+import { MainnetGuardStrip } from "./MainnetGuardStrip";
 import {
   AnimatedBeamFlow, ArchitecturalGrid, BorderBeam, NumberTicker, SpotlightCard,
 } from "./ui/TelemetryPrimitives";
@@ -141,6 +142,7 @@ export function OverviewView({
 
   return (
     <div className="space-y-8">
+      <MainnetGuardStrip />
       {/* Asymmetric Hero + Live Interactive ±200 bps Oracle Corridor Above the Fold */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
         <SpotlightCard className="relative isolate flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-6 lg:col-span-5">

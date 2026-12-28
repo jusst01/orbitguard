@@ -12,6 +12,7 @@ import {
 import {
   CONTRACTS,
   GUARD_PARAMS,
+  MAINNET_GUARD,
   STELLAR_CONFIG,
   type SupportedAsset,
   decodeContractError,
@@ -266,6 +267,40 @@ export async function inspectFeeds(
   ])) as Record<string, unknown>;
 
   return parseGuardSnapshot(asset, raw);
+}
+
+let cachedMainnetServer: rpc.Server | null = null;
+
+/** Live read of the Mainnet oracle-guard (read-only, 1 feed). Simulation only, no signing. */
+export async function inspectMainnetGuard(): Promise<GuardSnapshot> {
+  if (!cachedMainnetServer) {
+    cachedMainnetServer = new rpc.Server(MAINNET_GUARD.rpcUrl);
+  }
+  const source = new Account(
+    "GCU3WEYCWLU7ATVAR7KDOAS6CYKHA7TRL7GW4Q76YN5ZTMKYX7OD6IFQ",
+    "0"
+  );
+  const contract = new Contract(MAINNET_GUARD.contractId);
+  const tx = new TransactionBuilder(source, {
+    fee: "100",
+    networkPassphrase: MAINNET_GUARD.networkPassphrase,
+  })
+    .addOperation(
+      contract.call("inspect_feeds", nativeToScVal("XLM", { type: "symbol" }))
+    )
+    .setTimeout(30)
+    .build();
+  const sim = await cachedMainnetServer.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(sim.error);
+  }
+  if (!sim.result?.retval) {
+    throw new Error("Mainnet guard returned no value");
+  }
+  return parseGuardSnapshot(
+    "XLM",
+    scValToNative(sim.result.retval) as Record<string, unknown>
+  );
 }
 
 export async function inspectFeedsAt(

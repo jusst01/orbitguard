@@ -1,15 +1,15 @@
 # Bellmark (ex-OrbitGuard)
 
-**Post-Quantum, Multi-Oracle Guarded Binary Options & Reusable SEP-40 Price Guard on Stellar Protocol 30 ("Bell")**
+**A prediction market whose oracle cannot be quietly spoofed: a +15% single-feed attack is pruned live in the Chaos Lab, and the same oracle-guard is already live on Stellar Mainnet.**
 
 Built for **Stellar Hacks: Full Orbit (DoraHacks #2507)**.
 
-- **Live App (Stellar Protocol 30 Testnet — V3.1):** https://bellmark-jusst.vercel.app *(also https://orbitguard-jusst.vercel.app)*
-- **Stellar Registry (Testnet Reproducible Build):** `unverified/bellmark-oracle-guard@3.1.0` ([TX `f5b5b5cd…5202c`](https://stellar.expert/explorer/testnet/tx/f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c))
-- **GitHub Repository:** https://github.com/jusst01/orbitguard
-- **Judge Verification Map:** [`JUDGES.md`](./JUDGES.md) · **Agent/CI Guide:** [`AGENTS.md`](./AGENTS.md)
+- **Live App (Stellar Protocol 30 Testnet — V3.1, 3-feed + escrow + Chaos Lab):** https://bellmark-jusst.vercel.app *(also https://orbitguard-jusst.vercel.app)*
+- **Mainnet oracle-guard (read-only, 1 feed, live):** [`CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF`](https://stellar.expert/explorer/public/contract/CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF) — deploy TXs: [upload](https://stellar.expert/explorer/public/tx/f7e5820ad5688c0b481081d20b0334c6ce25238622f908ffeae964544b67e69c) · [create](https://stellar.expert/explorer/public/tx/1362d16a47484b9bc8ed9449a33476cb07f27d72dd91c83381132854cce3eeec) · [init](https://stellar.expert/explorer/public/tx/997aa383b83d4037db3e9f0adb6a8eb363ebb45a2d8728693b1293376b86cea7). Honest scope: mainnet is the guard only (Reflector External, quorum 1, healthy 1/1), no escrow/market on mainnet; the full 3-feed market runs on Testnet. Record: [`deployments/mainnet-readonly.json`](./deployments/mainnet-readonly.json)
+- **Demo Video (1080p, 141.6s):** https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4 ([release page](https://github.com/jusst01/orbitguard/releases/tag/v3.1-demo))
+- **Judge Verification Map (claim → proof):** [`JUDGES.md`](./JUDGES.md) · **DoraHacks Draft:** [`docs/DORAHACKS-SUBMISSION.md`](./docs/DORAHACKS-SUBMISSION.md) · **Agent/CI Guide:** [`AGENTS.md`](./AGENTS.md)
+- **Stellar Registry (Testnet Reproducible Build):** `unverified/bellmark-oracle-guard@3.1.0` ([TX `f5b5b5cd…5202c`](https://stellar.expert/explorer/testnet/tx/f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c)) — WASM byte-identical to the Mainnet guard above
 - **Internal Security Audit:** [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) *(0C/0H/0M/3L/4I; LOW-1/2/3 patched in V3.1)*
-- **Mainnet Read-Only Plan:** [`docs/MAINNET-READONLY-PLAN.md`](./docs/MAINNET-READONLY-PLAN.md) *(GATED post-Astra `GO`)*
 - **Whitepaper & Rust SDK:** [`docs/WHITEPAPER.md`](./docs/WHITEPAPER.md) (also inside the app's **Docs** tab)
 - **Judge wallet:** Connect Wallet → **1-Click Testnet Judge Wallet** requests test XLM from Friendbot (no Freighter install required).
 
@@ -29,7 +29,49 @@ Other one-line checks:
 - `node scripts/fuzz-invariants-10k.mjs` — run the 12,000-case deterministic BigInt CI mirror (`evidence/fuzz-math-10k.json`, `12,000/12,000 PASS`)
 - `node scripts/replay-historical-30d.mjs` — reproduce the 30-day multi-venue oracle replay (`evidence/replay-report.json`)
 - `node --test scripts/sync-secondary-oracle.test.mjs` — run relayer quorum & timestamp verification tests (`6/6`)
-- `cargo test --workspace` — run all Soroban Rust contract tests (`34` unit & security regression tests on Slice A + FIX-1/2/3; requires Rust + `wasm32v1-none`)
+
+
+
+## Mainnet Guard — Live Now (read-only, honest 1-feed)
+
+The exact V3.1 `oracle-guard` WASM (`c912309f…e846`, 17,868 B, byte-identical to Testnet `CBX7G7…YO2Y` and the Stellar Registry package) is deployed on **Stellar Mainnet**:
+
+| Item | Value |
+|---|---|
+| Contract | [`CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF`](https://stellar.expert/explorer/public/contract/CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF) |
+| Upload / Create / Init TX | [`f7e5820a…`](https://stellar.expert/explorer/public/tx/f7e5820ad5688c0b481081d20b0334c6ce25238622f908ffeae964544b67e69c) · [`1362d16a…`](https://stellar.expert/explorer/public/tx/1362d16a47484b9bc8ed9449a33476cb07f27d72dd91c83381132854cce3eeec) · [`997aa383…`](https://stellar.expert/explorer/public/tx/997aa383b83d4037db3e9f0adb6a8eb363ebb45a2d8728693b1293376b86cea7) |
+| Feed | Reflector External mainnet [`CAFJZQWS…34DLN`](https://stellar.expert/explorer/public/contract/CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN), quorum 1, staleness 900s, deviation cap 200 bps, jump cap 1,000 bps |
+| Smoke read at deploy | `inspect_feeds(XLM)` healthy 1/1, fresh |
+| Cost | 24.8308 XLM actual (120-day minimum persistent TTL rent) |
+
+Honest scope, stated up front: **mainnet = guard only, 1 feed, read-only. No escrow, no prediction market, no user funds on mainnet.** Reflector Stellar DEX and RedStone mainnet index `Asset::Stellar` and return `null` for `Asset::Other("XLM")`, so they cannot be wired as-is; extra feeds can be added later via `update_feeds`. The full product — 3-feed quorum, outlier pruning, escrow markets, Chaos Lab — runs on Testnet below. The live app's front page shows a live mainnet guard reading next to the Testnet 3/3 status.
+
+## Claim → Proof (60-second judge path)
+
+| Claim | Click the proof |
+|---|---|
+| Guard is live on Mainnet | [Mainnet contract on stellar.expert](https://stellar.expert/explorer/public/contract/CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF) · live reading strip on https://bellmark-jusst.vercel.app |
+| +15% spoof is pruned, quorum restored | Chaos Lab tab in the [live app](https://bellmark-jusst.vercel.app) (1-click) · inject TX [`bccfd9c8…`](https://stellar.expert/explorer/testnet/tx/bccfd9c8abcaa6c4432d9c74aad46dbe95650cea4e5740b6dc70bc69312160e5) → clear/restore TX [`f79ac31d…`](https://stellar.expert/explorer/testnet/tx/f79ac31d3549864b8e33a3210e80660336b88ca4ae7942dcff884472d5d84ca3) |
+| 3-feed quorum healthy now | [Live app](https://bellmark-jusst.vercel.app) Overview (Reflector + RedStone M1 adapter + CAP-87 ML-DSA-44 secondary) |
+| Post-quantum feed is native Protocol 30 | Secondary [`CBDN7BNL…TEYM`](https://stellar.expert/explorer/testnet/contract/CBDN7BNLQXE4XY3UP7JCSLG32EJCWM76QMISS7ZI6UWFMAD3OABATEYM) · CAP-87 submit TX in [`JUDGES.md`](./JUDGES.md) |
+| Tests / fuzz / replay | `cargo test --workspace` = **52/52**, **29,000-case proptest** ([`evidence/fuzz-report.json`](./evidence/fuzz-report.json)), 18-scenario stress + 30-day replay in [`evidence/`](./evidence/) |
+| Demo video | [1080p MP4 on GitHub Releases](https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4) |
+
+Full map with every TX: [`JUDGES.md`](./JUDGES.md).
+
+## Use the Guard in Your Own Contract (5 lines)
+
+`oracle-guard` is a reusable SEP-40 price guard. Bellmark's own `prediction-market` escrow is its first consumer — it calls `inspect_feeds` before accepting a market and `get_guarded_price_at(asset, expiry_time)` at settlement, so the guard is proven by a real consuming contract, not just a demo page. From any Soroban contract, using the client trait in [`crates/sep40/src/lib.rs`](./crates/sep40/src/lib.rs):
+
+```rust
+use sep40::OracleGuardClient;
+let guard = OracleGuardClient::new(&env, &guard_address);
+let snap = guard.inspect_feeds(&Symbol::new(&env, "XLM")); // non-reverting telemetry
+if !snap.healthy { return Err(Error::OracleUnhealthy); }
+let price = guard.get_guarded_price(&Symbol::new(&env, "XLM")); // reverts if breaker trips
+```
+
+`inspect_feeds` returns `GuardSnapshot { median_price (8 dec), spread_bps, fresh_count, total_feeds, pruned_count, healthy, error_code, readings }`; `get_guarded_price` returns `GuardedPrice { price, spread_bps, fresh_count, timestamp }` or a typed `GuardError`. Point `guard_address` at Mainnet `CBEPWV2O…5DF` (1-feed) or Testnet `CBX7G7IA…YO2Y` (3-feed).
 
 ---
 
@@ -66,7 +108,7 @@ Bellmark closes two structural failure modes of on-chain prediction markets: **(
             +---------------------------------------------------+
 ```
 
----
+
 
 ## Live Stellar Protocol 30 Testnet Deployment (V3.1)
 
@@ -93,7 +135,7 @@ Deployed: `2026-12-25T23:19:16Z` · All 4 Bellmark V3.1 contracts extended to `~
 - **Market #5 USDC SAC settle (`50,000` keeper + `50,000` treasury):** [`0c67236f…39264`](https://stellar.expert/explorer/testnet/tx/0c67236f515d4788fce0d6d25874d01b76dee179e26ece6769cf6d657ea39264) · Claim: [`7b85c576…6fec7`](https://stellar.expert/explorer/testnet/tx/7b85c5765e35e7ddb8a1e2f732717982c8f8450529c89bb76a9f097f1316fec7)
 - **Open 14-day Markets:** `#2 XLM` ([`11e7c105…`](https://stellar.expert/explorer/testnet/tx/11e7c10583c53b7bc3e2f52ccd9a66f313dd5cbfad46729b008ce23cdf0193d5)) · `#3 ETH` ([`2df24ae7…`](https://stellar.expert/explorer/testnet/tx/2df24ae7a4580badb21d27460cd043d4f8cd3dc0fbf12d8250fb9f0673dc0e87)) · `#4 BTC` ([`b280c69b…`](https://stellar.expert/explorer/testnet/tx/b280c69bf1685784fe13bbda4069f1ddcd763f60d559f4ee32ca9734c4982de5))
 
----
+
 
 ## 30-Day Empirical Multi-Venue Replay
 
@@ -105,10 +147,10 @@ Reproduce live with `node scripts/replay-historical-30d.mjs` (outputs [`evidence
 | **BTC/USD** | 721 (719) | 1 / 4 / 7 / 16 bps | 511 bps | 0 | 719/719 pruned · 719/719 halted `#5` |
 | **ETH/USD** | 721 (719) | 2 / 5 / 8 / 24 bps | 704 bps | 0 | 719/719 pruned · 719/719 halted `#5` |
 
----
+
 
 ## Honest Scope & Limitations (DOC-5)
 
 - **Historical retention window & keeper liveness:** `secondary-oracle` stores the latest 64 snapshots per asset, Reflector Testnet retains ~20–22 hours of 5-minute buckets, and the RedStone M1 adapter (`CBT5B2…7BNV`) keeps a **512-entry binary-search checkpoint ring** (capturing up to 10 source records per keeper call). Markets left unsettled beyond those windows gracefully fall back to permissionless `trigger_emergency_refund()` (100% principal safe).
 - **Testnet Chaos Lab:** `lab_mode: true` is enabled on Testnet so judges can test outlier pruning and circuit-breaker halts safely. `lastprice()` strictly gates on `lab_mode == true` and `disable_lab_mode()` atomically deletes all active overrides.
-- **Testnet-only keys, audit closure & sustainability:** Browser `sessionStorage` Judge Wallet is strictly Testnet-only. External **`gpt-6.3-astra`** functional review (`BM-2612-005 @ 1df0e26`) confirmed **all 7 criteria CLOSED (`0C / 0H / 0M / 0L`)** (static functional scope), with **52/52 Rust tests**, **29,000/29,000 native Rust `proptest` cases** (`evidence/fuzz-report.json`), **18-scenario stress replay** (`evidence/stress-replay-report.json`), and **Stellar Registry Testnet** `unverified/bellmark-oracle-guard@3.1.0` (`f5b5b5cd…`). Long-term decentralization roadmap: **Phase 4 Bonded Post-Quantum Relayer Network** (slashable `XLM`/`USDC`/`$BELL` bonds sharing the `25 bps` treasury settlement fee). Read-only Mainnet `oracle-guard` deployment plan: [`docs/MAINNET-READONLY-PLAN.md`](./docs/MAINNET-READONLY-PLAN.md).
+- **Testnet-only keys, audit closure & sustainability:** Browser `sessionStorage` Judge Wallet is strictly Testnet-only. External **`gpt-6.3-astra`** functional review (`BM-2612-005 @ 1df0e26`) confirmed **all 7 criteria CLOSED (`0C / 0H / 0M / 0L`)** (static functional scope), with **52/52 Rust tests**, **29,000/29,000 native Rust `proptest` cases** (`evidence/fuzz-report.json`), **18-scenario stress replay** (`evidence/stress-replay-report.json`), and **Stellar Registry Testnet** `unverified/bellmark-oracle-guard@3.1.0` (`f5b5b5cd…`). Long-term decentralization roadmap: **Phase 4 Bonded Post-Quantum Relayer Network** (slashable `XLM`/`USDC`/`$BELL` bonds sharing the `25 bps` treasury settlement fee). Read-only Mainnet `oracle-guard` is **live** (1-feed, see Mainnet section above; original plan: [`docs/MAINNET-READONLY-PLAN.md`](./docs/MAINNET-READONLY-PLAN.md)).
