@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   Activity,
   ArrowDownRight,
@@ -35,6 +35,11 @@ interface MarketOracleChartProps {
   onPreviewChange?: (mode: AttackPreviewMode) => void;
 }
 
+interface Coord {
+  x: number;
+  y: number;
+}
+
 function price8ToFloat(p: bigint): number {
   return Number(p) / 1e8;
 }
@@ -53,6 +58,66 @@ function formatAxisPrice(val: number, asset: string): string {
   return `$${val.toFixed(2)}`;
 }
 
+/**
+ * Fritsch-Carlson monotone Hermite spline converted to SVG cubic Bezier commands.
+ * Never overshoots data extrema and falls back cleanly for <= 2 points.
+ */
+function buildSmoothPath(coords: Coord[]): string {
+  const n = coords.length;
+  if (n === 0) return "";
+  if (n === 1) return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
+  if (n === 2) {
+    return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)} L${coords[1].x.toFixed(1)},${coords[1].y.toFixed(1)}`;
+  }
+
+  const dx: number[] = new Array(n - 1);
+  const dy: number[] = new Array(n - 1);
+  const m: number[] = new Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    dx[i] = coords[i + 1].x - coords[i].x;
+    dy[i] = coords[i + 1].y - coords[i].y;
+    m[i] = dx[i] !== 0 ? dy[i] / dx[i] : 0;
+  }
+
+  const tangents: number[] = new Array(n);
+  tangents[0] = m[0];
+  tangents[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) {
+      tangents[i] = 0;
+    } else {
+      tangents[i] = (m[i - 1] + m[i]) / 2;
+    }
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      tangents[i] = 0;
+      tangents[i + 1] = 0;
+    } else {
+      const a = tangents[i] / m[i];
+      const b = tangents[i + 1] / m[i];
+      const s = a * a + b * b;
+      if (s > 9) {
+        const tau = 3 / Math.sqrt(s);
+        tangents[i] = tau * a * m[i];
+        tangents[i + 1] = tau * b * m[i];
+      }
+    }
+  }
+
+  let d = `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    const cp1x = coords[i].x + h;
+    const cp1y = coords[i].y + tangents[i] * h;
+    const cp2x = coords[i + 1].x - h;
+    const cp2y = coords[i + 1].y - tangents[i + 1] * h;
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${coords[i + 1].x.toFixed(1)},${coords[i + 1].y.toFixed(1)}`;
+  }
+  return d;
+}
+
 export function MarketOracleChart({
   asset,
   market = null,
@@ -64,6 +129,9 @@ export function MarketOracleChart({
   onOpenChaosLab,
   onPreviewChange,
 }: MarketOracleChartProps) {
+  const reactId = useId();
+  const areaGradId = `bellmark-area-${reactId.replace(/:/g, "")}`;
+
   const [previewMode, setPreviewMode] = useState<AttackPreviewMode>("none");
   useEffect(() => {
     onPreviewChange?.(previewMode);
@@ -132,9 +200,9 @@ export function MarketOracleChart({
     snapshot && snapshot.healthy && snapshot.prunedCount > 0
   );
   const isPruneState =
-    !isLiveDeviationFault && (previewMode === "prune1" || (previewMode === "none" && isLivePruned));
-  const isHaltState =
-    isLiveDeviationFault || previewMode === "halt2";
+    !isLiveDeviationFault &&
+    (previewMode === "prune1" || (previewMode === "none" && isLivePruned));
+  const isHaltState = isLiveDeviationFault || previewMode === "halt2";
   const effectiveSpoofActive = isPruneState || isHaltState;
 
   const displayedRedstoneVal =
@@ -166,12 +234,14 @@ export function MarketOracleChart({
       : latestSpotVal < strikeVal
     : true;
 
-  // SVG coordinate layout
+  // SVG coordinate layout with dedicated right-hand live 3-feed lane
   const W = 680;
   const H = compact ? 235 : 260;
-  const PAD = { top: 20, right: 82, bottom: 32, left: 16 };
+  const PAD = { top: 18, right: 86, bottom: 28, left: 14 };
+  const LIVE_ZONE_W = 54;
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
+  const historyRightX = PAD.left + plotW - LIVE_ZONE_W;
 
   const {
     yMin,
@@ -249,61 +319,69 @@ export function MarketOracleChart({
       yTicks: ticks,
       corridorFactor: cf,
     };
-  }, [points, displayedRedstoneVal, displayedSecondaryVal, strikeVal, latestSpotVal, market, asset]);
+  }, [
+    points,
+    displayedRedstoneVal,
+    displayedSecondaryVal,
+    strikeVal,
+    latestSpotVal,
+    market,
+    asset,
+  ]);
 
   const toX = (idx: number) => {
-    if (points.length <= 1) return PAD.left + plotW * 0.5;
-    return PAD.left + (idx / (points.length - 1)) * (plotW - 18);
+    if (points.length <= 1) return PAD.left + (historyRightX - PAD.left) * 0.5;
+    return PAD.left + (idx / (points.length - 1)) * (historyRightX - PAD.left);
   };
   const toY = (val: number) => {
     const denom = yMax - yMin || 1;
     return PAD.top + plotH - ((val - yMin) / denom) * plotH;
   };
 
-  const linePath = useMemo(() => {
-    if (points.length === 0) return "";
-    return points
-      .map(
-        (p, i) =>
-          `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.price).toFixed(1)}`
-      )
-      .join(" ");
-  }, [points, yMin, yMax]);
+  const { linePath, areaPath, upperCorridorLine, lowerCorridorLine, corridorAreaPath } =
+    useMemo(() => {
+      if (points.length === 0) {
+        return {
+          linePath: "",
+          areaPath: "",
+          upperCorridorLine: "",
+          lowerCorridorLine: "",
+          corridorAreaPath: "",
+        };
+      }
+      const lineCoords: Coord[] = points.map((p, i) => ({
+        x: toX(i),
+        y: toY(p.price),
+      }));
+      const upperCoords: Coord[] = points.map((p, i) => ({
+        x: toX(i),
+        y: toY(p.price * (1 + corridorFactor)),
+      }));
+      const lowerCoords: Coord[] = points.map((p, i) => ({
+        x: toX(i),
+        y: toY(p.price * (1 - corridorFactor)),
+      }));
+      const lowerReversed = [...lowerCoords].reverse();
 
-  const corridorPolygon = useMemo(() => {
-    if (points.length === 0) return "";
-    const upper = points.map(
-      (p, i) =>
-        `${toX(i).toFixed(1)},${toY(p.price * (1 + corridorFactor)).toFixed(1)}`
-    );
-    const lower = [...points]
-      .reverse()
-      .map(
-        (p, ri) =>
-          `${toX(points.length - 1 - ri).toFixed(1)},${toY(p.price * (1 - corridorFactor)).toFixed(1)}`
-      );
-    return `${upper.join(" ")} ${lower.join(" ")}`;
-  }, [points, yMin, yMax, corridorFactor]);
+      const lp = buildSmoothPath(lineCoords);
+      const bottomY = (PAD.top + plotH).toFixed(1);
+      const firstX = lineCoords[0].x.toFixed(1);
+      const endX = lineCoords[lineCoords.length - 1].x.toFixed(1);
+      const ap = `${lp} L${endX},${bottomY} L${firstX},${bottomY} Z`;
 
-  const upperCorridorLine = useMemo(() => {
-    if (points.length === 0) return "";
-    return points
-      .map(
-        (p, i) =>
-          `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.price * (1 + corridorFactor)).toFixed(1)}`
-      )
-      .join(" ");
-  }, [points, yMin, yMax, corridorFactor]);
+      const uPath = buildSmoothPath(upperCoords);
+      const lPath = buildSmoothPath(lowerCoords);
+      const lRevPath = buildSmoothPath(lowerReversed).replace(/^M/, "L");
+      const cArea = `${uPath} ${lRevPath} Z`;
 
-  const lowerCorridorLine = useMemo(() => {
-    if (points.length === 0) return "";
-    return points
-      .map(
-        (p, i) =>
-          `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.price * (1 - corridorFactor)).toFixed(1)}`
-      )
-      .join(" ");
-  }, [points, yMin, yMax, corridorFactor]);
+      return {
+        linePath: lp,
+        areaPath: ap,
+        upperCorridorLine: uPath,
+        lowerCorridorLine: lPath,
+        corridorAreaPath: cArea,
+      };
+    }, [points, yMin, yMax, corridorFactor, historyRightX, plotH]);
 
   const activePoint =
     hoverIdx !== null && points[hoverIdx] ? points[hoverIdx] : latestPoint;
@@ -313,17 +391,19 @@ export function MarketOracleChart({
   const lastX = points.length > 0 ? toX(points.length - 1) : PAD.left;
   const lastReflectorY =
     latestSpotVal > 0 ? toY(latestSpotVal) : PAD.top + plotH / 2;
-  const redstoneX = Math.min(PAD.left + plotW - 10, lastX + 6);
+  const redstoneX = Math.min(PAD.left + plotW - 22, lastX + 20);
   const redstoneY =
     displayedRedstoneVal > 0 ? toY(displayedRedstoneVal) : lastReflectorY;
   const redstoneOutlier =
     isHaltState || Boolean(redstoneReading?.isOutlier && previewMode === "none");
-  const secondaryX = Math.min(PAD.left + plotW - 4, lastX + 14);
+  const secondaryX = Math.min(PAD.left + plotW - 6, lastX + 40);
   const secondaryY =
     displayedSecondaryVal > 0 ? toY(displayedSecondaryVal) : lastReflectorY;
   const strikeY = strikeInRange ? toY(strikeVal) : null;
 
-  const isBreach = isHaltState || (!isPruneState && displayedSpreadBps > GUARD_PARAMS.maxDeviationBps);
+  const isBreach =
+    isHaltState ||
+    (!isPruneState && displayedSpreadBps > GUARD_PARAMS.maxDeviationBps);
   const breachSign = displayedSecondaryVal >= latestSpotVal ? "+" : "−";
   const badgeLabel = isHaltState
     ? `${previewMode === "halt2" && !isLiveDeviationFault ? "PREVIEW · " : ""}TIER 2: CIRCUIT HALT (#5 / #15)`
@@ -331,12 +411,14 @@ export function MarketOracleChart({
       ? `${previewMode === "prune1" && !isLivePruned ? "PREVIEW · " : ""}TIER 1: OUTLIER PRUNED (2/3 HEALTHY)`
       : `BREACH ${breachSign}${displayedSpreadBps}bps (#15)`;
   const showOverlayBadge = isHaltState || isPruneState || isBreach;
-  const badgeColor = isHaltState || (isBreach && !isPruneState)
-    ? "var(--color-danger-solid)"
-    : "var(--color-warning-solid)";
-  const badgeTextColor = isHaltState || (isBreach && !isPruneState)
-    ? "var(--color-text-on-accent)"
-    : "var(--color-neutral-900)";
+  const badgeColor =
+    isHaltState || (isBreach && !isPruneState)
+      ? "var(--color-danger-solid)"
+      : "var(--color-warning-solid)";
+  const badgeTextColor =
+    isHaltState || (isBreach && !isPruneState)
+      ? "var(--color-text-on-accent)"
+      : "var(--color-neutral-900)";
   const breachBadgeW = Math.max(198, Math.round(badgeLabel.length * 6.2) + 18);
   const breachBadgeX = Math.max(
     PAD.left + 6,
@@ -347,17 +429,48 @@ export function MarketOracleChart({
     Math.min(PAD.top + plotH - 26, secondaryY - 11)
   );
 
+  // Strike badge positioning
+  const strikeLabel = market
+    ? `STRIKE ${formatAxisPrice(strikeVal, asset)} (${market.isAbove ? "≥" : "<"})`
+    : "";
+  const strikeBadgeW = Math.max(134, Math.round(strikeLabel.length * 6.1) + 26);
+
+  // Hover tooltip pill positioning
+  const hoverLabel =
+    hoverIdx !== null && activePoint
+      ? `${formatShortTimeUtc(activePoint.timestamp)} UTC · ${formatPrice8(activePoint.price8, asset)}`
+      : "";
+  const hoverW = Math.max(128, Math.round(hoverLabel.length * 6.2) + 16);
+  const hoverX =
+    hoverIdx !== null
+      ? Math.max(
+          PAD.left + 4,
+          Math.min(historyRightX - hoverW - 2, toX(hoverIdx) - hoverW / 2)
+        )
+      : 0;
+
+  // Right-axis current spot pill dimensions
+  const spotAxisLabel = latestSpotVal > 0 ? formatAxisPrice(latestSpotVal, asset) : "";
+  const spotPillW = Math.min(PAD.right - 8, Math.max(54, spotAxisLabel.length * 6.5 + 12));
+  const spotPillY = Math.max(PAD.top + 1, Math.min(PAD.top + plotH - 18, lastReflectorY - 9));
+
   function handlePointerMove(e: React.PointerEvent<SVGSVGElement>) {
     if (points.length === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = ((e.clientX - rect.left) / rect.width) * W;
     const norm = Math.max(
       0,
-      Math.min(1, (relX - PAD.left) / Math.max(1, plotW - 18))
+      Math.min(1, (relX - PAD.left) / Math.max(1, historyRightX - PAD.left))
     );
     const idx = Math.round(norm * (points.length - 1));
     setHoverIdx(idx);
   }
+
+  const inlineReflector = latestSpotVal > 0 ? formatAxisPrice(latestSpotVal, asset) : "—";
+  const inlineRedstone =
+    displayedRedstoneVal > 0 ? formatAxisPrice(displayedRedstoneVal, asset) : "—";
+  const inlineSecondary =
+    displayedSecondaryVal > 0 ? formatAxisPrice(displayedSecondaryVal, asset) : "—";
 
   return (
     <section
@@ -368,41 +481,107 @@ export function MarketOracleChart({
       }
       className="surface-card rounded-2xl p-4 sm:p-5"
     >
-      {/* Header Row */}
+      {/* Clean Header + Hero Price Row */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold leading-[1.25] tracking-[-0.01em] text-text-primary">
-              {asset}/USD Oracle Corridor{market ? " & Strike Telemetry" : ""}
+            <h2 className="text-sm font-semibold text-text-secondary">
+              {asset}/USD{market ? ` · Market #${market.id}` : ""}
             </h2>
             <span className="rounded-md bg-bg-sunken px-2 py-0.5 font-mono text-[11px] font-medium text-text-muted">
-              On-Chain SEP-40 ({points.length}×5m)
+              SEP-40 · {points.length}×5m
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-text-secondary">
-            Live Reflector history wrapped in Bellmark’s{" "}
-            <strong className="font-mono text-text-primary">±200 bps</strong>{" "}
-            circuit-breaker envelope
-            {market
-              ? ` vs Market #${market.id} strike.`
-              : " across Reflector, RedStone, and CAP-87 ML-DSA-44."}
-          </p>
+
+          <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+            <span className="font-mono text-2xl font-semibold leading-none text-text-primary tabular">
+              {activePoint ? formatPrice8(activePoint.price8, asset) : "—"}
+            </span>
+
+            {market && latestSpotVal > 0 && strikeVal > 0 ? (
+              <span
+                className={`inline-flex items-center gap-0.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold tabular ${
+                  yesLeading
+                    ? "border-success-border bg-success-subtle text-success-text"
+                    : "border-danger-border bg-danger-subtle text-danger-text"
+                }`}
+              >
+                {deltaFromStrikePct >= 0 ? (
+                  <ArrowUpRight size={12} strokeWidth={2} absoluteStrokeWidth />
+                ) : (
+                  <ArrowDownRight size={12} strokeWidth={2} absoluteStrokeWidth />
+                )}
+                <span>
+                  {deltaFromStrikePct >= 0 ? "+" : ""}
+                  {deltaFromStrikePct.toFixed(2)}% ({yesLeading ? "YES" : "NO"} ITM)
+                </span>
+              </span>
+            ) : null}
+
+            <span
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold tabular ${
+                isHaltState || isLiveJumpFault
+                  ? "border-danger-border bg-danger-subtle text-danger-text"
+                  : isPruneState
+                    ? "border-warning-border bg-warning-subtle text-warning-text"
+                    : !snapshot
+                      ? "border-border-subtle bg-bg-sunken text-text-muted"
+                      : snapshot.healthy
+                        ? "border-success-border bg-success-subtle text-success-text"
+                        : "border-warning-border bg-warning-subtle text-warning-text"
+              }`}
+            >
+              {isHaltState ? (
+                <>
+                  <ShieldAlert size={12} strokeWidth={2} absoluteStrokeWidth />
+                  <span>HALTED (#5/#15)</span>
+                </>
+              ) : isPruneState ? (
+                <>
+                  <ShieldCheck size={12} strokeWidth={2} absoluteStrokeWidth />
+                  <span>OUTLIER PRUNED (2/3)</span>
+                </>
+              ) : isLiveJumpFault ? (
+                <>
+                  <ShieldAlert size={12} strokeWidth={2} absoluteStrokeWidth />
+                  <span>Jump Guard (#16)</span>
+                </>
+              ) : !snapshot ? (
+                <>
+                  <Activity size={12} strokeWidth={2} absoluteStrokeWidth />
+                  <span>Syncing…</span>
+                </>
+              ) : snapshot.healthy ? (
+                <>
+                  <ShieldCheck size={12} strokeWidth={2} absoluteStrokeWidth />
+                  <span>
+                    {snapshot.freshCount}/{snapshot.totalFeeds} · {snapshot.spreadBps} bps
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Activity size={12} strokeWidth={2} absoluteStrokeWidth />
+                  <span>Stale (&gt;900s)</span>
+                </>
+              )}
+            </span>
+          </div>
         </div>
 
-        {/* Interactive 2-Tier Defense Preview Controls */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        {/* Compact Segmented 2-Tier Defense Preview Toggle */}
+        <div className="flex flex-wrap items-center gap-1">
           {!isLiveDeviationFault ? (
-            <>
+            <div className="inline-flex rounded-lg border border-border-subtle bg-bg-sunken p-0.5">
               <button
                 type="button"
                 onClick={() =>
                   setPreviewMode((m) => (m === "prune1" ? "none" : "prune1"))
                 }
                 aria-pressed={previewMode === "prune1"}
-                className={`pressable inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
+                className={`pressable inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
                   previewMode === "prune1"
-                    ? "border-warning-border bg-warning-subtle text-warning-text"
-                    : "border-border-default bg-bg-surface text-text-secondary hover:border-border-strong hover:text-text-primary"
+                    ? "bg-warning-subtle text-warning-text shadow-[var(--shadow-border)]"
+                    : "text-text-secondary hover:text-text-primary"
                 }`}
               >
                 <ShieldCheck size={12} strokeWidth={2} absoluteStrokeWidth />
@@ -414,16 +593,16 @@ export function MarketOracleChart({
                   setPreviewMode((m) => (m === "halt2" ? "none" : "halt2"))
                 }
                 aria-pressed={previewMode === "halt2"}
-                className={`pressable inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
+                className={`pressable inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
                   previewMode === "halt2"
-                    ? "border-danger-border bg-danger-subtle text-danger-text"
-                    : "border-border-default bg-bg-surface text-text-secondary hover:border-border-strong hover:text-text-primary"
+                    ? "bg-danger-subtle text-danger-text shadow-[var(--shadow-border)]"
+                    : "text-text-secondary hover:text-text-primary"
                 }`}
               >
                 <Flame size={12} strokeWidth={2} absoluteStrokeWidth />
                 <span>Tier 2: Halt #15</span>
               </button>
-            </>
+            </div>
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-danger-border bg-danger-subtle px-2.5 py-1.5 text-xs font-semibold text-danger-text">
               <ShieldAlert size={13} strokeWidth={2} absoluteStrokeWidth />
@@ -433,110 +612,27 @@ export function MarketOracleChart({
         </div>
       </div>
 
-      {/* Live Readout Strip */}
-      <div
-        className={`mt-3.5 grid grid-cols-2 gap-2.5 rounded-xl border border-border-subtle bg-bg-sunken p-3 ${
-          market ? "sm:grid-cols-4" : "sm:grid-cols-3"
-        }`}
-      >
-        <div>
-          <div className="text-[11px] font-medium text-text-muted">
-            {hoverIdx !== null
-              ? `Reflector (${formatShortTimeUtc(activePoint?.timestamp ?? 0)} UTC)`
-              : "Reflector Spot"}
-          </div>
-          <div className="mt-0.5 font-mono text-sm font-semibold text-text-primary tabular">
-            {activePoint ? formatPrice8(activePoint.price8, asset) : "—"}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] font-medium text-text-muted">
-            ±200 bps Safe Corridor
-          </div>
-          <div className="mt-0.5 font-mono text-xs font-medium text-text-secondary tabular">
+      {/* Sleek Single-Line Hairline Metadata Bar */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-y border-separator py-2 font-mono text-[11px] text-text-secondary tabular">
+        <span>
+          ±200 bps corridor:{" "}
+          <strong className="font-semibold text-text-primary">
             {activePoint
               ? `${formatAxisPrice(activePoint.price * 0.98, asset)} – ${formatAxisPrice(activePoint.price * 1.02, asset)}`
               : "—"}
-          </div>
-        </div>
-        {market ? (
-          <div>
-            <div className="text-[11px] font-medium text-text-muted">
-              Vs Market #{market.id} Strike
-            </div>
-            <div
-              className={`mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-semibold tabular ${
-                yesLeading ? "text-success-text" : "text-danger-text"
-              }`}
-            >
-              {deltaFromStrikePct >= 0 ? (
-                <ArrowUpRight size={13} strokeWidth={2} absoluteStrokeWidth />
-              ) : (
-                <ArrowDownRight size={13} strokeWidth={2} absoluteStrokeWidth />
-              )}
-              <span>
-                {deltaFromStrikePct >= 0 ? "+" : ""}
-                {deltaFromStrikePct.toFixed(2)}% ({yesLeading ? "YES" : "NO"} ITM)
-              </span>
-            </div>
-          </div>
-        ) : null}
-        <div>
-          <div className="text-[11px] font-medium text-text-muted">
-            {previewMode !== "none" && !isLiveDeviationFault
-              ? "2-Tier Guard Preview"
-              : "3-Feed Guard Status"}
-          </div>
-          <div
-            className={`mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-semibold tabular ${
-              isHaltState || isLiveJumpFault
-                ? "text-danger-text"
-                : isPruneState
-                  ? "text-warning-text"
-                  : !snapshot
-                    ? "text-text-muted"
-                    : snapshot.healthy
-                      ? "text-success-text"
-                      : "text-warning-text"
-            }`}
-          >
-            {isHaltState ? (
-              <>
-                <ShieldAlert size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>HALTED (#5/#15)</span>
-              </>
-            ) : isPruneState ? (
-              <>
-                <ShieldCheck size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>OUTLIER PRUNED (2/3)</span>
-              </>
-            ) : isLiveJumpFault ? (
-              <>
-                <ShieldAlert size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>Jump Guard (#16)</span>
-              </>
-            ) : !snapshot ? (
-              <>
-                <Activity size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>Syncing…</span>
-              </>
-            ) : snapshot.healthy ? (
-              <>
-                <ShieldCheck size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>{snapshot.freshCount}/{snapshot.totalFeeds} · {snapshot.spreadBps} bps</span>
-              </>
-            ) : (
-              <>
-                <Activity size={13} strokeWidth={2} absoluteStrokeWidth />
-                <span>Stale (&gt;900s)</span>
-              </>
-            )}
-          </div>
-        </div>
+          </strong>
+        </span>
+        <span className="truncate">
+          Reflector <strong className="text-text-primary">{inlineReflector}</strong>
+          {" · "}
+          RedStone <strong className="text-text-primary">{inlineRedstone}</strong>
+          {" · "}
+          PQ <strong className="text-text-primary">{inlineSecondary}</strong>
+        </span>
       </div>
 
-      {/* Responsive Interactive SVG Plot */}
-      <div className="relative mt-3.5 overflow-hidden rounded-xl border border-border-subtle bg-bg-sunken">
+      {/* Clean Interactive SVG Plot */}
+      <div className="relative mt-3 overflow-hidden rounded-xl border border-border-subtle bg-bg-surface">
         {points.length === 0 ? (
           <div className="flex h-[220px] items-center justify-center text-xs text-text-muted">
             {loading
@@ -552,35 +648,22 @@ export function MarketOracleChart({
             onPointerMove={handlePointerMove}
             onPointerLeave={() => setHoverIdx(null)}
           >
-            {/* Win/Loss Zone subtle background tint when Strike is inside Y-axis range */}
-            {market && strikeY !== null ? (
-              <>
-                <rect
-                  x={PAD.left}
-                  y={PAD.top}
-                  width={plotW}
-                  height={Math.max(0, strikeY - PAD.top)}
-                  fill={
-                    market.isAbove
-                      ? "var(--chart-yes-fill)"
-                      : "var(--chart-no-fill)"
-                  }
+            <defs>
+              <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
+                <stop
+                  offset="0%"
+                  stopColor="var(--chart-line)"
+                  stopOpacity={0.15}
                 />
-                <rect
-                  x={PAD.left}
-                  y={strikeY}
-                  width={plotW}
-                  height={Math.max(0, PAD.top + plotH - strikeY)}
-                  fill={
-                    market.isAbove
-                      ? "var(--chart-no-fill)"
-                      : "var(--chart-yes-fill)"
-                  }
+                <stop
+                  offset="100%"
+                  stopColor="var(--chart-line)"
+                  stopOpacity={0}
                 />
-              </>
-            ) : null}
+              </linearGradient>
+            </defs>
 
-            {/* Horizontal Grid Lines + Right Y-Axis Labels */}
+            {/* Minimal Horizontal Grid Lines + Right Y-Axis Labels */}
             {yTicks.map((tick, i) => {
               const y = toY(tick);
               return (
@@ -591,14 +674,14 @@ export function MarketOracleChart({
                     x2={PAD.left + plotW}
                     y2={y}
                     stroke="var(--chart-grid)"
-                    strokeWidth={1}
+                    strokeWidth={0.8}
                     strokeDasharray={i === 0 ? undefined : "3 4"}
                   />
                   <text
                     x={PAD.left + plotW + 8}
-                    y={y + 4}
+                    y={y + 3.5}
                     fill="var(--color-text-muted)"
-                    fontSize={10.5}
+                    fontSize={10}
                     fontFamily="var(--font-mono)"
                   >
                     {formatAxisPrice(tick, asset)}
@@ -607,11 +690,8 @@ export function MarketOracleChart({
               );
             })}
 
-            {/* ±200 bps Circuit-Breaker Safety Corridor */}
-            <polygon
-              points={corridorPolygon}
-              fill="var(--chart-corridor-fill)"
-            />
+            {/* Smooth ±200 bps Circuit-Breaker Safety Corridor */}
+            <path d={corridorAreaPath} fill="var(--chart-corridor-fill)" />
             <path
               d={upperCorridorLine}
               fill="none"
@@ -627,7 +707,10 @@ export function MarketOracleChart({
               strokeDasharray="4 3"
             />
 
-            {/* Market Strike Threshold Line */}
+            {/* Subtle Area Gradient Fill Under Primary Price Curve */}
+            <path d={areaPath} fill={`url(#${areaGradId})`} />
+
+            {/* Crisp Market Strike Threshold Line */}
             {market && strikeY !== null ? (
               <g>
                 <line
@@ -640,74 +723,152 @@ export function MarketOracleChart({
                       ? "var(--color-success-solid)"
                       : "var(--color-danger-solid)"
                   }
-                  strokeWidth={1.5}
-                  strokeDasharray="6 4"
+                  strokeWidth={1.25}
+                  strokeDasharray="5 4"
                 />
                 <rect
-                  x={PAD.left + 6}
+                  x={PAD.left + 4}
                   y={Math.max(PAD.top + 2, strikeY - 19)}
-                  width={148}
-                  height={16}
+                  width={strikeBadgeW}
+                  height={17}
                   rx={4}
                   fill="var(--color-bg-surface)"
                   stroke="var(--color-border-default)"
                   strokeWidth={0.75}
                 />
+                <circle
+                  cx={PAD.left + 12}
+                  cy={Math.max(PAD.top + 2, strikeY - 19) + 8.5}
+                  r={2.8}
+                  fill={
+                    yesLeading
+                      ? "var(--color-success-solid)"
+                      : "var(--color-danger-solid)"
+                  }
+                />
                 <text
-                  x={PAD.left + 12}
-                  y={Math.max(PAD.top + 13, strikeY - 8)}
+                  x={PAD.left + 19}
+                  y={Math.max(PAD.top + 13.5, strikeY - 7.5)}
                   fill="var(--color-text-primary)"
-                  fontSize={10}
+                  fontSize={9.75}
                   fontWeight={600}
                   fontFamily="var(--font-mono)"
                 >
-                  STRIKE {formatAxisPrice(strikeVal, asset)} (
-                  {market.isAbove ? "≥" : "<"})
+                  {strikeLabel}
                 </text>
               </g>
             ) : null}
 
-            {/* Primary Reflector On-Chain Price Curve */}
+            {/* Primary Smooth Reflector On-Chain Price Curve */}
             <path
               d={linePath}
               fill="none"
               stroke="var(--chart-line)"
-              strokeWidth={2.25}
+              strokeWidth={2}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
 
-            {/* Subtle Data Nodes */}
-            {points.map((p, i) => (
-              <circle
-                key={p.timestamp}
-                cx={toX(i)}
-                cy={toY(p.price)}
-                r={i === activeIdx ? 4.5 : 2}
-                fill={
-                  i === activeIdx
-                    ? "var(--color-accent-solid)"
-                    : "var(--chart-line)"
-                }
-                stroke={i === activeIdx ? "var(--color-bg-surface)" : "none"}
-                strokeWidth={i === activeIdx ? 2 : 0}
-              />
-            ))}
+            {/* Vertical Dashed Divider Separating History From Live 3-Feed Lane */}
+            <line
+              x1={lastX}
+              y1={PAD.top}
+              x2={lastX}
+              y2={PAD.top + plotH}
+              stroke="var(--chart-grid)"
+              strokeWidth={1}
+              strokeDasharray="2 3"
+            />
 
-            {/* Hover Vertical Crosshair */}
+            {/* Hover Vertical Crosshair, Single Active Marker & Floating Tooltip Pill */}
             {hoverIdx !== null && points[hoverIdx] ? (
-              <line
-                x1={toX(hoverIdx)}
-                y1={PAD.top}
-                x2={toX(hoverIdx)}
-                y2={PAD.top + plotH}
-                stroke="var(--color-border-strong)"
-                strokeWidth={1}
-                strokeDasharray="2 3"
-              />
+              <g>
+                <line
+                  x1={toX(hoverIdx)}
+                  y1={PAD.top}
+                  x2={toX(hoverIdx)}
+                  y2={PAD.top + plotH}
+                  stroke="var(--color-border-strong)"
+                  strokeWidth={1}
+                  strokeDasharray="2 3"
+                />
+                <circle
+                  cx={toX(hoverIdx)}
+                  cy={toY(points[hoverIdx].price)}
+                  r={4.25}
+                  fill="var(--color-accent-solid)"
+                  stroke="var(--color-bg-surface)"
+                  strokeWidth={2}
+                />
+                <rect
+                  x={hoverX}
+                  y={PAD.top + 2}
+                  width={hoverW}
+                  height={19}
+                  rx={5}
+                  fill="var(--color-neutral-900)"
+                />
+                <text
+                  x={hoverX + hoverW / 2}
+                  y={PAD.top + 14.5}
+                  textAnchor="middle"
+                  fill="var(--color-text-on-accent)"
+                  fontSize={9.75}
+                  fontWeight={600}
+                  fontFamily="var(--font-mono)"
+                >
+                  {hoverLabel}
+                </text>
+              </g>
             ) : null}
 
-            {/* RedStone MultiFeed Adapter Live / Divergence Diamond */}
+            {/* Live Reflector Anchor Dot (with subtle halo) */}
+            {latestSpotVal > 0 ? (
+              <g>
+                <circle
+                  cx={lastX}
+                  cy={lastReflectorY}
+                  r={7.5}
+                  fill="var(--chart-line)"
+                  fillOpacity={0.18}
+                />
+                <circle
+                  cx={lastX}
+                  cy={lastReflectorY}
+                  r={4}
+                  fill="var(--chart-line)"
+                  stroke="var(--color-bg-surface)"
+                  strokeWidth={2}
+                />
+              </g>
+            ) : null}
+
+            {/* Right-Axis Current Spot Pill (TradingView / Kalshi style) */}
+            {latestSpotVal > 0 ? (
+              <g>
+                <rect
+                  x={PAD.left + plotW + 4}
+                  y={spotPillY}
+                  width={spotPillW}
+                  height={18}
+                  rx={4}
+                  fill="var(--chart-line)"
+                />
+                <text
+                  x={PAD.left + plotW + 4 + spotPillW / 2}
+                  y={spotPillY + 12.5}
+                  textAnchor="middle"
+                  fill="var(--color-text-on-accent)"
+                  fontSize={9.75}
+                  fontWeight={600}
+                  fontFamily="var(--font-mono)"
+                >
+                  {spotAxisLabel}
+                </text>
+              </g>
+            ) : null}
+
+            {/* RedStone MultiFeed Adapter Live / Divergence Diamond (Separated Lane) */}
             {latestSpotVal > 0 && displayedRedstoneVal > 0 ? (
               <g>
                 <line
@@ -720,11 +881,11 @@ export function MarketOracleChart({
                       ? "var(--color-danger-solid)"
                       : "var(--color-accent-solid)"
                   }
-                  strokeWidth={redstoneOutlier ? 2 : 1.5}
+                  strokeWidth={redstoneOutlier ? 1.75 : 1.25}
                   strokeDasharray={redstoneOutlier ? "3 2" : undefined}
                 />
                 <polygon
-                  points={`${redstoneX},${redstoneY - 5.5} ${redstoneX + 5.5},${redstoneY} ${redstoneX},${redstoneY + 5.5} ${redstoneX - 5.5},${redstoneY}`}
+                  points={`${redstoneX},${redstoneY - 5.25} ${redstoneX + 5.25},${redstoneY} ${redstoneX},${redstoneY + 5.25} ${redstoneX - 5.25},${redstoneY}`}
                   fill={
                     redstoneOutlier
                       ? "var(--color-danger-solid)"
@@ -736,7 +897,7 @@ export function MarketOracleChart({
               </g>
             ) : null}
 
-            {/* Bellmark CAP-87 PQ Oracle Live / 2-Tier Attack Vector */}
+            {/* Bellmark CAP-87 PQ Oracle Live / 2-Tier Attack Vector (Separated Lane) */}
             {latestSpotVal > 0 && displayedSecondaryVal > 0 ? (
               <g>
                 <line
@@ -751,13 +912,13 @@ export function MarketOracleChart({
                         ? "var(--color-warning-solid)"
                         : "var(--color-success-solid)"
                   }
-                  strokeWidth={showOverlayBadge ? 2 : 1.5}
+                  strokeWidth={showOverlayBadge ? 1.75 : 1.25}
                   strokeDasharray={showOverlayBadge ? "3 2" : undefined}
                 />
                 <circle
                   cx={secondaryX}
                   cy={secondaryY}
-                  r={showOverlayBadge ? 5.5 : 4.5}
+                  r={showOverlayBadge ? 5.25 : 4.25}
                   fill={
                     isHaltState
                       ? "var(--color-danger-solid)"
@@ -801,7 +962,7 @@ export function MarketOracleChart({
                 <text
                   key={idx}
                   x={toX(idx)}
-                  y={H - 10}
+                  y={H - 8}
                   textAnchor={
                     idx === 0
                       ? "start"
@@ -810,7 +971,7 @@ export function MarketOracleChart({
                         : "middle"
                   }
                   fill="var(--color-text-muted)"
-                  fontSize={10.5}
+                  fontSize={10}
                   fontFamily="var(--font-mono)"
                 >
                   {formatShortTimeUtc(points[idx].timestamp)} UTC
@@ -821,7 +982,7 @@ export function MarketOracleChart({
       </div>
 
       {/* Chart Footer Legend + Off-Scale Strike Note / Live Attack CTA */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted">
         <div className="flex flex-wrap items-center gap-3 font-mono">
           <span className="inline-flex items-center gap-1.5">
             <span

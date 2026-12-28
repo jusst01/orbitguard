@@ -1,4 +1,4 @@
-# JUDGES.md — Bellmark V3 Verification Map (SDF 100-Point Rubric)
+# JUDGES.md — Bellmark V3.1 Verification Map (SDF 100-Point Rubric)
 
 **Project:** Bellmark (rebranded from OrbitGuard) · **Hackathon:** Stellar Hacks: Full Orbit (DoraHacks `#2507`)  
 **Network:** Stellar Protocol 30 ("Bell") Testnet (3-feed + escrow + Chaos Lab) + **Mainnet guard live (read-only, 1 feed)** · **Manifests:** [`deployments/testnet.json`](./deployments/testnet.json) · [`deployments/mainnet-readonly.json`](./deployments/mainnet-readonly.json)
@@ -26,7 +26,7 @@ Every claim below links directly to an on-chain transaction, reproducible CLI co
 pnpm --dir web install && pnpm --dir web check:rpc && pnpm --dir web dev
 ```
 
-Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` healthy feeds (Reflector + RedStone Adapter + Bellmark PQ Secondary), 4 V3 markets, and `place_bet` XDR simulation.
+Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` healthy feeds (Reflector + RedStone Adapter + Bellmark PQ Secondary), 5 V3.1 markets, and `place_bet` XDR simulation.
 
 ---
 
@@ -35,23 +35,23 @@ Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` hea
 ### Innovation (25 pts)
 | Claim | Exact Proof |
 |---|---|
-| **Native Protocol 30 CAP-87 ML-DSA-44 verification** (`env.crypto().ml_dsa_44_verify`, FIPS 204 Level 2) | Contract [`CBDN7BNL…TEYM`](https://stellar.expert/explorer/testnet/contract/CBDN7BNLQXE4XY3UP7JCSLG32EJCWM76QMISS7ZI6UWFMAD3OABATEYM) · Signer TX [`16dcf966…`](https://stellar.expert/explorer/testnet/tx/16dcf966ad3f47c66ee0e81da1b6181dd7ea117824bec5fae14e4e9662ef5903) · PQ Submit TX [`02d3e26c…`](https://stellar.expert/explorer/testnet/tx/02d3e26c52a15f92a5a43d0eec9e7ddd3c10563d91579b46b9661867d3aeee4a) |
+| **Native Protocol 30 CAP-87 ML-DSA-44 verification** (`env.crypto().ml_dsa_44_verify`, FIPS 204 Level 2) | Contract [`CBDN7BNL…TEYM`](https://stellar.expert/explorer/testnet/contract/CBDN7BNLQXE4XY3UP7JCSLG32EJCWM76QMISS7ZI6UWFMAD3OABATEYM) · Deploy [`650de729…`](https://stellar.expert/explorer/testnet/tx/650de7299e00d29635053673b03950822620b73816131e5da338632e1d511311) · Init [`de106e43…`](https://stellar.expert/explorer/testnet/tx/de106e43fcf2ba65532ba1996daaa6bbedbd8bb5367bbeeba98f727fa3de356c) · CAP-87 PQ Submit TX [`c00e8bc1…`](https://stellar.expert/explorer/testnet/tx/c00e8bc1aef0f4b915c710b0d6d275cef926d31c147f9556cd84ee5fecd6ecfc) |
 | **Live RedStone MultiFeed wrapped to SEP-40** (`CBIHT4…`, XLM/BTC/ETH, `ms → s`, `U256 → i128`) | Adapter M1 [`CBT5B2WD…7BNV`](https://stellar.expert/explorer/testnet/contract/CBT5B2WDVUGATHOC72XOCT2PMAT4ZJFNYQKBGPPDFM4ZANJB2JZE7BNV) (512-entry checkpoint ring) · wiring TX [`3b467178…`](https://stellar.expert/explorer/testnet/tx/3b46717890635ffb2aeff3c9f7951f927eeafede4ada9317466074d498b2de1e) |
 | **3-feed outlier pruning (`is_outlier` / `pruned_count`)** | V3.1 Chaos Lab 2026-12-28: inject [`bccfd9c8…`](https://stellar.expert/explorer/testnet/tx/bccfd9c8abcaa6c4432d9c74aad46dbe95650cea4e5740b6dc70bc69312160e5) → pruned 2/3 → restore [`f79ac31d…`](https://stellar.expert/explorer/testnet/tx/f79ac31d3549864b8e33a3210e80660336b88ca4ae7942dcff884472d5d84ca3) 3/3 · earlier +15% spoof TX [`19855036…`](https://stellar.expert/explorer/testnet/tx/19855036b02b6d480fc61dbf62913fe2ab2a3ed5565bd276372cec03e7033f57) → `healthy=true, pruned=1, spread_bps=22` (historical unaffected `31 bps`) · Clear TX [`d9c2e060…`](https://stellar.expert/explorer/testnet/tx/d9c2e06048a07de7627d107aabb9252a6d39220a6b712fad9c85c74020008216) |
 
 ### Market Fit (25 pts)
 | Claim | Exact Proof |
 |---|---|
-| **Historical `expiry_time` settlement** (closes caller-timing exploits) | `prediction-market` [`CC5QKTZU…VGX`](https://stellar.expert/explorer/testnet/contract/CC5QKTZUTTFHXRBXMLP5R6KUFGPNAJ4NPGG26DBBT5JNPLRAEIAVUXGX) · Settle TX [`bd48a2c5…`](https://stellar.expert/explorer/testnet/tx/bd48a2c51fe607e23939e097fcf22c24e4aa5f54d223871d76c09c9d90a08982) · Claim TX [`85c3e9b7…`](https://stellar.expert/explorer/testnet/tx/85c3e9b7706bb03a86498f6be3cdec5eb31e8a4173a65a820a5b4ffad9bf28f4) |
-| **Reusable 6-line DeFi primitive (`oracle-guard`)** | Guard Testnet 3-feed [`CBX7G7IA…YO2Y`](https://stellar.expert/explorer/testnet/contract/CBX7G7IADU7B6FJSOHWECI74VXXLSPC3VC5BJIQ3SSVYRNTRYPK6YO2Y) · Guard Mainnet 1-feed [`CBEPWV2O…5DF`](https://stellar.expert/explorer/public/contract/CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF) · 5-line import example in [`README.md`](./README.md) · client trait `crates/sep40/src/lib.rs`; first consumer = `prediction-market` escrow `CC5QKTZU…VGX` |
+| **Historical `expiry_time` settlement** (closes caller-timing exploits) | `prediction-market` [`CC5QKTZU…VGX`](https://stellar.expert/explorer/testnet/contract/CC5QKTZUTTFHXRBXMLP5R6KUFGPNAJ4NPGG26DBBT5JNPLRAEIAVUXGX) · Market `#1` XLM Settle TX [`d1b9808e…`](https://stellar.expert/explorer/testnet/tx/d1b9808e0745e4475dba0a5147826753235b2d9570b3c791f49e9333abe58a68) · Claim TX [`465a2cd0…`](https://stellar.expert/explorer/testnet/tx/465a2cd09da7430496a4e484ef1a4b71d48e88925b8609cccbd9121211e4041d) |
+| **Reusable 5-line DeFi primitive (`oracle-guard`)** | Guard Testnet 3-feed [`CBX7G7IA…YO2Y`](https://stellar.expert/explorer/testnet/contract/CBX7G7IADU7B6FJSOHWECI74VXXLSPC3VC5BJIQ3SSVYRNTRYPK6YO2Y) · Guard Mainnet 1-feed [`CBEPWV2O…5DF`](https://stellar.expert/explorer/public/contract/CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF) · 5-line import example in [`README.md`](./README.md) · client trait `crates/sep40/src/lib.rs`; first consumer = `prediction-market` escrow `CC5QKTZU…VGX` |
 | **Zero-LP pari-mutuel & anti-griefing escape hatch** | `MIN_BET_STROOPS = 1_000_000` (0.1 XLM), 1-sided 100% auto-refund, `Error #17` blocks emergency refund when expiry snapshot is healthy |
 
 ### Working Product (30 pts)
 | Claim | Exact Proof |
 |---|---|
-| **4 live V3 contracts with ~30d TTLs** | Verified via `pnpm --dir web check:rpc` and `deployments/testnet.json` |
+| **4 live V3.1 contracts with ~30d TTLs** | Verified via `pnpm --dir web check:rpc` and `deployments/testnet.json` |
 | **Zero-setup Judge Wallet, 3-Feed 2-Tier Chart & live Chaos Lab** | Web app: live 3-feed chart (`Reflector` + `RedStone Adapter ◆` + `Bellmark CAP-87 PQ`) with `Tier 1: +15% Pruned (2/3 healthy)` vs `Tier 2: Halt #15` previews, 1-Click Testnet Judge Wallet (Friendbot), 60s Express launcher, and zero-gas Protocol 30 RPC verifiers (`pq_signer()` SHA-256 inspector + `inspect_feeds_at` + live `GuardError #7`) |
-| **3 open 14-day two-sided markets** | `#2 XLM` ([TX](https://stellar.expert/explorer/testnet/tx/c704bd3a6ba6ec73c4867e65b8563639e1427ca6af5f6e4214b2ce7845f1193f)) · `#3 ETH` ([TX](https://stellar.expert/explorer/testnet/tx/fad379539ffcff8cb650852673323f9013c2565de3d7112cf0767678011435d3)) · `#4 BTC` ([TX](https://stellar.expert/explorer/testnet/tx/630c8f39228932533b0559fe203f1e15119d4d7e393474b8658399488acfd25d)) |
+| **3 open 14-day two-sided markets** | `#2 XLM` ([TX](https://stellar.expert/explorer/testnet/tx/11e7c10583c53b7bc3e2f52ccd9a66f313dd5cbfad46729b008ce23cdf0193d5)) · `#3 ETH` ([TX](https://stellar.expert/explorer/testnet/tx/2df24ae7a4580badb21d27460cd043d4f8cd3dc0fbf12d8250fb9f0673dc0e87)) · `#4 BTC` ([TX](https://stellar.expert/explorer/testnet/tx/b280c69bf1685784fe13bbda4069f1ddcd763f60d559f4ee32ca9734c4982de5)) |
 
 ### Code Quality & Empirical Evidence (20 pts)
 | Claim | Exact Proof |

@@ -169,20 +169,22 @@ export function OverviewView({
 
             <p className="mt-4 max-w-[60ch] text-base leading-[1.6] text-text-secondary">
               <strong className="font-semibold text-text-primary">
-                Bellmark
+                Bellmark V3.1
               </strong>{" "}
-              guards Native XLM prediction markets on Stellar Protocol 30 with a
-              reusable 6-line Soroban SDK (
+              protects XLM &amp; USDC prediction markets with a reusable{" "}
+              <strong className="font-semibold text-text-primary">
+                5-line
+              </strong>{" "}
+              Soroban guard (
               <code className="font-mono text-sm text-text-primary">
                 oracle-guard
               </code>
-              ): Reflector SEP-40, a live RedStone MultiFeed adapter, and our
-              native{" "}
+              ) combining Reflector, RedStone M1, and native{" "}
               <strong className="font-semibold text-text-primary">
                 CAP-87 ML-DSA-44
-              </strong>{" "}
-              post-quantum feed — pruning single-feed spoofs and settling
-              strictly at historical{" "}
+              </strong>
+              . Single-feed spoofs are pruned live and pools settle strictly at
+              historical{" "}
               <code className="font-mono text-sm text-text-primary">
                 expiry_time
               </code>
@@ -471,54 +473,34 @@ export function OverviewView({
             </div>
           </div>
 
-          {/* 30-Day Empirical Replay Evidence Card */}
-          <div className="rounded-xl border border-border-subtle bg-bg-sunken p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.05em] text-text-secondary">
-                30-Day Empirical Multi-Venue Replay (Kraken · Coinbase · Bitstamp)
-              </span>
-              <span className="font-mono text-[11px] font-semibold text-success-text">
+          {/* Compact 1-Row Empirical Evidence Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-bg-sunken px-3.5 py-2.5 font-mono text-[11px] text-text-secondary">
+            <span className="tabular">
+              30d Replay:{" "}
+              <strong className="text-text-primary">
+                {replayReport.totals.alignedTicks.toLocaleString("en-US")} ticks
+              </strong>
+              {" · "}
+              <strong className="text-success-text">
+                {replayReport.totals.naturalCircuitHalts} false halts
+              </strong>
+              {" · "}
+              <strong className="text-text-primary">
                 {replayReport.totals.adversarialSpoof3FeedPrunedHealthy}/
-                {replayReport.totals.adversarialSpoofTicksTested} spoofed ticks pruned
-              </span>
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-2.5 font-mono text-xs sm:grid-cols-4">
-              <div>
-                <div className="text-[10px] text-text-muted">Aligned Ticks</div>
-                <div className="font-semibold text-text-primary tabular">
-                  {replayReport.totals.alignedTicks.toLocaleString("en-US")}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-text-muted">XLM p95 / Max</div>
-                <div className="font-semibold text-text-primary tabular">
-                  {xlmReplay ? `${xlmReplay.spreadDistributionBps.p95} / ${xlmReplay.spreadDistributionBps.max} bps` : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-text-muted">Natural Halts</div>
-                <div className="font-semibold text-success-text tabular">
-                  {replayReport.totals.naturalCircuitHalts} (0% FP)
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-text-muted">2-Feed #5 Halt</div>
-                <div className="font-semibold text-text-primary tabular">
-                  {replayReport.totals.adversarialSpoof2FeedHaltedError5}/
-                  {replayReport.totals.adversarialSpoofTicksTested}
-                </div>
-              </div>
-            </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-separator pt-2 font-mono text-[10px] text-text-muted">
-              <span>Replay CLI: <code className="text-text-primary">{replayReport.reproduceCommand}</code></span>
-              <button
-                type="button"
-                onClick={() => onNavigate("proofs")}
-                className="font-semibold text-accent-text hover:underline"
-              >
-                Full table →
-              </button>
-            </div>
+                {replayReport.totals.adversarialSpoofTicksTested} +15% spoofs pruned
+              </strong>
+              {xlmReplay
+                ? ` · XLM p95 ${xlmReplay.spreadDistributionBps.p95} bps`
+                : ""}
+              {" · 29k Rust proptest · 52/52 tests"}
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate("proofs")}
+              className="shrink-0 font-semibold text-accent-text hover:underline"
+            >
+              Full evidence →
+            </button>
           </div>
         </SpotlightCard>
       </section>
@@ -528,7 +510,7 @@ export function OverviewView({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold leading-[1.2] tracking-[-0.015em] text-text-primary">
-              Test Bellmark V3 live in 60 seconds
+              Test Bellmark V3.1 live in 60 seconds
             </h2>
             <p className="mt-1 max-w-[65ch] text-sm text-text-secondary">
               Every action below executes real transactions on Stellar Protocol
@@ -580,7 +562,7 @@ export function OverviewView({
             {
               step: "Step 4",
               title: "Verify proofs & Rust SDK",
-              body: "Audit every confirmed Testnet transaction on stellar.expert and copy the 6-line oracle-guard Rust integration snippet.",
+              body: "Audit every confirmed Testnet transaction on stellar.expert and copy the 5-line oracle-guard Rust integration snippet.",
               action: "Audit Proofs",
               tab: "proofs" as WorkspaceTab,
             },
@@ -618,7 +600,7 @@ export function OverviewView({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold leading-[1.2] tracking-[-0.015em] text-text-primary">
-              Why Bellmark V3 vs. standard on-chain prediction markets
+              Why Bellmark V3.1 vs. standard on-chain prediction markets
             </h2>
             <p className="mt-1 max-w-[65ch] text-sm text-text-secondary">
               Every invariant below is enforced directly in Soroban Protocol 30
@@ -641,7 +623,7 @@ export function OverviewView({
               <tr className="border-b border-separator text-xs font-semibold uppercase tracking-[0.05em] text-text-muted">
                 <th className="py-2.5 pr-4">Risk Dimension</th>
                 <th className="py-2.5 pr-4">Typical Single-Oracle Market</th>
-                <th className="py-2.5">Bellmark V3 (Stellar Protocol 30)</th>
+                <th className="py-2.5">Bellmark V3.1 (Stellar Protocol 30)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-separator">
