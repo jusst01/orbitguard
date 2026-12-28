@@ -12,6 +12,16 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Bellmark — Post-Quantum Multi-Oracle Guarded Markets on Stellar",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   description:
     "Multi-oracle circuit-breaker binary options live on Stellar Protocol 30 (Bell). Reflector SEP-40 + RedStone MultiFeed SEP-40 Adapter + CAP-87 ML-DSA-44 Secondary Oracle + historical expiry settlement.",
 };
