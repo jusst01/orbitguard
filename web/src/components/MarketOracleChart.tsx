@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { GUARD_PARAMS, type SupportedAsset } from "@/lib/contracts";
 import { formatPrice8 } from "@/lib/format";
+import { useLiveMarketTicker } from "@/lib/liveTicker";
 import {
   type GuardSnapshot,
   type HistoricalPricePoint,
@@ -38,6 +39,13 @@ interface MarketOracleChartProps {
 interface Coord {
   x: number;
   y: number;
+}
+
+interface ChartPoint {
+  timestamp: number;
+  price8: bigint;
+  price: number;
+  isLiveTick?: boolean;
 }
 
 function price8ToFloat(p: bigint): number {
@@ -131,6 +139,7 @@ export function MarketOracleChart({
 }: MarketOracleChartProps) {
   const reactId = useId();
   const areaGradId = `bellmark-area-${reactId.replace(/:/g, "")}`;
+  const live = useLiveMarketTicker(asset);
 
   const [previewMode, setPreviewMode] = useState<AttackPreviewMode>("none");
   useEffect(() => {
@@ -148,15 +157,14 @@ export function MarketOracleChart({
   const redstoneReading = getRedstoneReading(snapshot);
   const secondaryReading = getSecondaryReading(snapshot);
 
-  // Build chronological series strictly from live on-chain Reflector SEP-40 history
-  const points = useMemo(() => {
-    const out = history.map((p) => ({
+  // On-chain Reflector SEP-40 history (100% settlement corridor baseline)
+  const onChainPoints = useMemo<ChartPoint[]>(() => {
+    const out: ChartPoint[] = history.map((p) => ({
       timestamp: p.timestamp,
       price8: p.price8,
       price: price8ToFloat(p.price8),
     }));
 
-    // Ensure latest live reading from inspect_feeds is represented if newer
     if (
       reflectorReading &&
       reflectorReading.normalizedPrice > 0n &&
@@ -174,21 +182,59 @@ export function MarketOracleChart({
     return out;
   }, [history, reflectorReading]);
 
+  const latestOnChainPoint = onChainPoints[onChainPoints.length - 1] ?? null;
+  const latestReflectorVal =
+    latestOnChainPoint?.price ??
+    (reflectorReading ? price8ToFloat(reflectorReading.normalizedPrice) : 0);
+
+  // Safe live WebSocket spot (guard against >25% feed anomalies vs Reflector)
+  const safeLiveTick = useMemo(() => {
+    if (!live.tick || live.tick.price <= 0) return null;
+    if (
+      latestReflectorVal > 0 &&
+      Math.abs(live.tick.price - latestReflectorVal) / latestReflectorVal >= 0.25
+    ) {
+      return null;
+    }
+    return live.tick;
+  }, [live.tick, latestReflectorVal]);
+
+  const isLiveActive = live.status === "live" && safeLiveTick !== null;
+
+  // Displayed price curve: on-chain Reflector series + live WS trailing tip when newer
+  const points = useMemo<ChartPoint[]>(() => {
+    if (!safeLiveTick) return onChainPoints;
+    const liveTsSecs = Math.floor(safeLiveTick.timestampMs / 1000);
+    const lastOnChain = onChainPoints[onChainPoints.length - 1];
+    if (!lastOnChain || liveTsSecs > lastOnChain.timestamp) {
+      return [
+        ...onChainPoints,
+        {
+          timestamp: liveTsSecs,
+          price8: safeLiveTick.price8,
+          price: safeLiveTick.price,
+          isLiveTick: true,
+        },
+      ];
+    }
+    return onChainPoints;
+  }, [onChainPoints, safeLiveTick]);
+
   const latestPoint = points[points.length - 1] ?? null;
   const strikeVal = market ? price8ToFloat(market.strikePrice) : 0;
-  const latestSpotVal =
-    latestPoint?.price ??
-    (reflectorReading ? price8ToFloat(reflectorReading.normalizedPrice) : 0);
+  const displayedSpotVal = safeLiveTick
+    ? safeLiveTick.price
+    : latestReflectorVal;
 
   // Determine live RedStone + Bellmark PQ oracle prices (or 2-tier attack preview)
   const liveRedstoneVal =
     redstoneReading && redstoneReading.normalizedPrice > 0n
       ? price8ToFloat(redstoneReading.normalizedPrice)
-      : latestSpotVal;
+      : latestReflectorVal;
   const liveSecondaryVal =
     secondaryReading && secondaryReading.normalizedPrice > 0n
       ? price8ToFloat(secondaryReading.normalizedPrice)
-      : latestSpotVal;
+      : latestReflectorVal;
 
   const isLiveDeviationFault = Boolean(
     snapshot && !snapshot.healthy && snapshot.errorCode === 5
@@ -207,31 +253,31 @@ export function MarketOracleChart({
 
   const displayedRedstoneVal =
     !isLiveDeviationFault && previewMode === "halt2"
-      ? latestSpotVal * 0.88
+      ? latestReflectorVal * 0.88
       : liveRedstoneVal;
 
   const displayedSecondaryVal = isLiveDeviationFault
     ? liveSecondaryVal
     : previewMode === "prune1" || previewMode === "halt2"
-      ? latestSpotVal * 1.15
+      ? latestReflectorVal * 1.15
       : liveSecondaryVal;
 
   const displayedSpreadBps = useMemo(() => {
-    if (latestSpotVal <= 0 || displayedSecondaryVal <= 0) return 0;
-    const diff = Math.abs(displayedSecondaryVal - latestSpotVal);
-    const mid = (displayedSecondaryVal + latestSpotVal) / 2;
+    if (latestReflectorVal <= 0 || displayedSecondaryVal <= 0) return 0;
+    const diff = Math.abs(displayedSecondaryVal - latestReflectorVal);
+    const mid = (displayedSecondaryVal + latestReflectorVal) / 2;
     return Math.round((diff / mid) * 10000);
-  }, [latestSpotVal, displayedSecondaryVal]);
+  }, [latestReflectorVal, displayedSecondaryVal]);
 
   const deltaFromStrikePct =
-    market && strikeVal > 0 && latestSpotVal > 0
-      ? ((latestSpotVal - strikeVal) / strikeVal) * 100
+    market && strikeVal > 0 && displayedSpotVal > 0
+      ? ((displayedSpotVal - strikeVal) / strikeVal) * 100
       : 0;
 
   const yesLeading = market
     ? market.isAbove
-      ? latestSpotVal >= strikeVal
-      : latestSpotVal < strikeVal
+      ? displayedSpotVal >= strikeVal
+      : displayedSpotVal < strikeVal
     : true;
 
   // SVG coordinate layout with dedicated right-hand live 3-feed lane
@@ -281,14 +327,14 @@ export function MarketOracleChart({
     let inRange = false;
     let note: string | null = null;
 
-    if (market && strikeVal > 0 && latestSpotVal > 0) {
-      const strikeRatio = Math.abs(strikeVal - latestSpotVal) / latestSpotVal;
+    if (market && strikeVal > 0 && displayedSpotVal > 0) {
+      const strikeRatio = Math.abs(strikeVal - displayedSpotVal) / displayedSpotVal;
       if (strikeRatio <= 0.25) {
         minV = Math.min(minV, strikeVal);
         maxV = Math.max(maxV, strikeVal);
         inRange = true;
       } else {
-        const pctDiff = ((strikeVal - latestSpotVal) / latestSpotVal) * 100;
+        const pctDiff = ((strikeVal - displayedSpotVal) / displayedSpotVal) * 100;
         note =
           pctDiff > 0
             ? `Strike ${formatPrice8(market.strikePrice, asset)} (+${pctDiff.toFixed(1)}% above range)`
@@ -296,15 +342,15 @@ export function MarketOracleChart({
       }
     }
 
-    if (market && market.settlementPrice > 0n && latestSpotVal > 0) {
+    if (market && market.settlementPrice > 0n && displayedSpotVal > 0) {
       const sp = price8ToFloat(market.settlementPrice);
-      if (Math.abs(sp - latestSpotVal) / latestSpotVal <= 0.25) {
+      if (Math.abs(sp - displayedSpotVal) / displayedSpotVal <= 0.25) {
         minV = Math.min(minV, sp);
         maxV = Math.max(maxV, sp);
       }
     }
 
-    const span = Math.max(maxV - minV, latestSpotVal * 0.015, 0.0001);
+    const span = Math.max(maxV - minV, displayedSpotVal * 0.015, 0.0001);
     const padY = span * 0.14;
     const lo = Math.max(0, minV - padY);
     const hi = maxV + padY;
@@ -324,7 +370,7 @@ export function MarketOracleChart({
     displayedRedstoneVal,
     displayedSecondaryVal,
     strikeVal,
-    latestSpotVal,
+    displayedSpotVal,
     market,
     asset,
   ]);
@@ -338,59 +384,68 @@ export function MarketOracleChart({
     return PAD.top + plotH - ((val - yMin) / denom) * plotH;
   };
 
-  const { linePath, areaPath, upperCorridorLine, lowerCorridorLine, corridorAreaPath } =
-    useMemo(() => {
-      if (points.length === 0) {
-        return {
-          linePath: "",
-          areaPath: "",
-          upperCorridorLine: "",
-          lowerCorridorLine: "",
-          corridorAreaPath: "",
-        };
-      }
-      const lineCoords: Coord[] = points.map((p, i) => ({
-        x: toX(i),
-        y: toY(p.price),
-      }));
-      const upperCoords: Coord[] = points.map((p, i) => ({
-        x: toX(i),
-        y: toY(p.price * (1 + corridorFactor)),
-      }));
-      const lowerCoords: Coord[] = points.map((p, i) => ({
-        x: toX(i),
-        y: toY(p.price * (1 - corridorFactor)),
-      }));
-      const lowerReversed = [...lowerCoords].reverse();
-
-      const lp = buildSmoothPath(lineCoords);
-      const bottomY = (PAD.top + plotH).toFixed(1);
-      const firstX = lineCoords[0].x.toFixed(1);
-      const endX = lineCoords[lineCoords.length - 1].x.toFixed(1);
-      const ap = `${lp} L${endX},${bottomY} L${firstX},${bottomY} Z`;
-
-      const uPath = buildSmoothPath(upperCoords);
-      const lPath = buildSmoothPath(lowerCoords);
-      const lRevPath = buildSmoothPath(lowerReversed).replace(/^M/, "L");
-      const cArea = `${uPath} ${lRevPath} Z`;
-
+  // Corridor stays anchored strictly to on-chain Reflector history
+  const {
+    linePath,
+    areaPath,
+    upperCorridorLine,
+    lowerCorridorLine,
+    corridorAreaPath,
+  } = useMemo(() => {
+    if (points.length === 0) {
       return {
-        linePath: lp,
-        areaPath: ap,
-        upperCorridorLine: uPath,
-        lowerCorridorLine: lPath,
-        corridorAreaPath: cArea,
+        linePath: "",
+        areaPath: "",
+        upperCorridorLine: "",
+        lowerCorridorLine: "",
+        corridorAreaPath: "",
       };
-    }, [points, yMin, yMax, corridorFactor, historyRightX, plotH]);
+    }
+    const lineCoords: Coord[] = points.map((p, i) => ({
+      x: toX(i),
+      y: toY(p.price),
+    }));
+    const corridorSource = onChainPoints.length > 0 ? onChainPoints : points;
+    const upperCoords: Coord[] = corridorSource.map((p, i) => ({
+      x: toX(i),
+      y: toY(p.price * (1 + corridorFactor)),
+    }));
+    const lowerCoords: Coord[] = corridorSource.map((p, i) => ({
+      x: toX(i),
+      y: toY(p.price * (1 - corridorFactor)),
+    }));
+    const lowerReversed = [...lowerCoords].reverse();
+
+    const lp = buildSmoothPath(lineCoords);
+    const bottomY = (PAD.top + plotH).toFixed(1);
+    const firstX = lineCoords[0].x.toFixed(1);
+    const endX = lineCoords[lineCoords.length - 1].x.toFixed(1);
+    const ap = `${lp} L${endX},${bottomY} L${firstX},${bottomY} Z`;
+
+    const uPath = buildSmoothPath(upperCoords);
+    const lPath = buildSmoothPath(lowerCoords);
+    const lRevPath = buildSmoothPath(lowerReversed).replace(/^M/, "L");
+    const cArea = `${uPath} ${lRevPath} Z`;
+
+    return {
+      linePath: lp,
+      areaPath: ap,
+      upperCorridorLine: uPath,
+      lowerCorridorLine: lPath,
+      corridorAreaPath: cArea,
+    };
+  }, [points, onChainPoints, yMin, yMax, corridorFactor, historyRightX, plotH]);
 
   const activePoint =
     hoverIdx !== null && points[hoverIdx] ? points[hoverIdx] : latestPoint;
-  const activeIdx =
-    hoverIdx !== null && points[hoverIdx] ? hoverIdx : points.length - 1;
 
   const lastX = points.length > 0 ? toX(points.length - 1) : PAD.left;
+  const lastReflectorX =
+    onChainPoints.length > 0 ? toX(onChainPoints.length - 1) : lastX;
+  const lastTipY =
+    displayedSpotVal > 0 ? toY(displayedSpotVal) : PAD.top + plotH / 2;
   const lastReflectorY =
-    latestSpotVal > 0 ? toY(latestSpotVal) : PAD.top + plotH / 2;
+    latestReflectorVal > 0 ? toY(latestReflectorVal) : lastTipY;
   const redstoneX = Math.min(PAD.left + plotW - 22, lastX + 20);
   const redstoneY =
     displayedRedstoneVal > 0 ? toY(displayedRedstoneVal) : lastReflectorY;
@@ -404,7 +459,7 @@ export function MarketOracleChart({
   const isBreach =
     isHaltState ||
     (!isPruneState && displayedSpreadBps > GUARD_PARAMS.maxDeviationBps);
-  const breachSign = displayedSecondaryVal >= latestSpotVal ? "+" : "−";
+  const breachSign = displayedSecondaryVal >= latestReflectorVal ? "+" : "−";
   const badgeLabel = isHaltState
     ? `${previewMode === "halt2" && !isLiveDeviationFault ? "PREVIEW · " : ""}TIER 2: CIRCUIT HALT (#5 / #15)`
     : isPruneState
@@ -438,7 +493,7 @@ export function MarketOracleChart({
   // Hover tooltip pill positioning
   const hoverLabel =
     hoverIdx !== null && activePoint
-      ? `${formatShortTimeUtc(activePoint.timestamp)} UTC · ${formatPrice8(activePoint.price8, asset)}`
+      ? `${activePoint.isLiveTick ? "LIVE" : `${formatShortTimeUtc(activePoint.timestamp)} UTC`} · ${formatPrice8(activePoint.price8, asset)}`
       : "";
   const hoverW = Math.max(128, Math.round(hoverLabel.length * 6.2) + 16);
   const hoverX =
@@ -450,9 +505,16 @@ export function MarketOracleChart({
       : 0;
 
   // Right-axis current spot pill dimensions
-  const spotAxisLabel = latestSpotVal > 0 ? formatAxisPrice(latestSpotVal, asset) : "";
-  const spotPillW = Math.min(PAD.right - 8, Math.max(54, spotAxisLabel.length * 6.5 + 12));
-  const spotPillY = Math.max(PAD.top + 1, Math.min(PAD.top + plotH - 18, lastReflectorY - 9));
+  const spotAxisLabel =
+    displayedSpotVal > 0 ? formatAxisPrice(displayedSpotVal, asset) : "";
+  const spotPillW = Math.min(
+    PAD.right - 8,
+    Math.max(54, spotAxisLabel.length * 6.5 + 12)
+  );
+  const spotPillY = Math.max(
+    PAD.top + 1,
+    Math.min(PAD.top + plotH - 18, lastTipY - 9)
+  );
 
   function handlePointerMove(e: React.PointerEvent<SVGSVGElement>) {
     if (points.length === 0) return;
@@ -466,11 +528,26 @@ export function MarketOracleChart({
     setHoverIdx(idx);
   }
 
-  const inlineReflector = latestSpotVal > 0 ? formatAxisPrice(latestSpotVal, asset) : "—";
+  const inlineReflector =
+    latestReflectorVal > 0 ? formatAxisPrice(latestReflectorVal, asset) : "—";
   const inlineRedstone =
     displayedRedstoneVal > 0 ? formatAxisPrice(displayedRedstoneVal, asset) : "—";
   const inlineSecondary =
     displayedSecondaryVal > 0 ? formatAxisPrice(displayedSecondaryVal, asset) : "—";
+
+  const heroPrice8 =
+    hoverIdx !== null && activePoint
+      ? activePoint.price8
+      : safeLiveTick
+        ? safeLiveTick.price8
+        : latestPoint?.price8 ?? null;
+
+  const corridorBase =
+    hoverIdx !== null && activePoint
+      ? activePoint.price
+      : latestReflectorVal > 0
+        ? latestReflectorVal
+        : displayedSpotVal;
 
   return (
     <section
@@ -488,17 +565,35 @@ export function MarketOracleChart({
             <h2 className="text-sm font-semibold text-text-secondary">
               {asset}/USD{market ? ` · Market #${market.id}` : ""}
             </h2>
+            {isLiveActive ? (
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-success-border bg-success-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-success-text">
+                <span className="h-1.5 w-1.5 rounded-full bg-success-solid motion-safe:animate-pulse" />
+                <span>LIVE · {live.venue}</span>
+              </span>
+            ) : (
+              <span className="rounded-md bg-bg-sunken px-2 py-0.5 font-mono text-[11px] font-medium text-text-muted">
+                On-Chain SEP-40
+              </span>
+            )}
             <span className="rounded-md bg-bg-sunken px-2 py-0.5 font-mono text-[11px] font-medium text-text-muted">
-              SEP-40 · {points.length}×5m
+              Guard: SEP-40 ({onChainPoints.length}×5m)
             </span>
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
-            <span className="font-mono text-2xl font-semibold leading-none text-text-primary tabular">
-              {activePoint ? formatPrice8(activePoint.price8, asset) : "—"}
+            <span
+              className={`font-mono text-2xl font-semibold leading-none tabular ${
+                hoverIdx === null && isLiveActive && safeLiveTick.direction === "up"
+                  ? "text-success-text"
+                  : hoverIdx === null && isLiveActive && safeLiveTick.direction === "down"
+                    ? "text-danger-text"
+                    : "text-text-primary"
+              }`}
+            >
+              {heroPrice8 !== null ? formatPrice8(heroPrice8, asset) : "—"}
             </span>
 
-            {market && latestSpotVal > 0 && strikeVal > 0 ? (
+            {market && displayedSpotVal > 0 && strikeVal > 0 ? (
               <span
                 className={`inline-flex items-center gap-0.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold tabular ${
                   yesLeading
@@ -615,15 +710,15 @@ export function MarketOracleChart({
       {/* Sleek Single-Line Hairline Metadata Bar */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-y border-separator py-2 font-mono text-[11px] text-text-secondary tabular">
         <span>
-          ±200 bps corridor:{" "}
+          ±200 bps guard corridor:{" "}
           <strong className="font-semibold text-text-primary">
-            {activePoint
-              ? `${formatAxisPrice(activePoint.price * 0.98, asset)} – ${formatAxisPrice(activePoint.price * 1.02, asset)}`
+            {corridorBase > 0
+              ? `${formatAxisPrice(corridorBase * 0.98, asset)} – ${formatAxisPrice(corridorBase * 1.02, asset)}`
               : "—"}
           </strong>
         </span>
         <span className="truncate">
-          Reflector <strong className="text-text-primary">{inlineReflector}</strong>
+          On-chain: Reflector <strong className="text-text-primary">{inlineReflector}</strong>
           {" · "}
           RedStone <strong className="text-text-primary">{inlineRedstone}</strong>
           {" · "}
@@ -644,7 +739,7 @@ export function MarketOracleChart({
             viewBox={`0 0 ${W} ${H}`}
             className="block h-auto w-full select-none touch-none"
             role="img"
-            aria-label={`${asset} USD price chart with plus/minus 200 basis points circuit-breaker corridor`}
+            aria-label={`${asset} USD price chart with live spot ticker and plus/minus 200 basis points circuit-breaker corridor`}
             onPointerMove={handlePointerMove}
             onPointerLeave={() => setHoverIdx(null)}
           >
@@ -690,7 +785,7 @@ export function MarketOracleChart({
               );
             })}
 
-            {/* Smooth ±200 bps Circuit-Breaker Safety Corridor */}
+            {/* Smooth ±200 bps Circuit-Breaker Safety Corridor (On-Chain Reflector baseline) */}
             <path d={corridorAreaPath} fill="var(--chart-corridor-fill)" />
             <path
               d={upperCorridorLine}
@@ -759,7 +854,7 @@ export function MarketOracleChart({
               </g>
             ) : null}
 
-            {/* Primary Smooth Reflector On-Chain Price Curve */}
+            {/* Primary Smooth Price Curve */}
             <path
               d={linePath}
               fill="none"
@@ -822,29 +917,30 @@ export function MarketOracleChart({
               </g>
             ) : null}
 
-            {/* Live Reflector Anchor Dot (with subtle halo) */}
-            {latestSpotVal > 0 ? (
+            {/* Live Spot Tip Dot (pulsing halo when WS is live) */}
+            {displayedSpotVal > 0 ? (
               <g>
                 <circle
                   cx={lastX}
-                  cy={lastReflectorY}
-                  r={7.5}
-                  fill="var(--chart-line)"
-                  fillOpacity={0.18}
+                  cy={lastTipY}
+                  r={isLiveActive ? 8.5 : 7.5}
+                  fill={isLiveActive ? "var(--color-success-solid)" : "var(--chart-line)"}
+                  fillOpacity={0.2}
+                  className={isLiveActive ? "motion-safe:animate-pulse" : undefined}
                 />
                 <circle
                   cx={lastX}
-                  cy={lastReflectorY}
+                  cy={lastTipY}
                   r={4}
-                  fill="var(--chart-line)"
+                  fill={isLiveActive ? "var(--color-success-solid)" : "var(--chart-line)"}
                   stroke="var(--color-bg-surface)"
                   strokeWidth={2}
                 />
               </g>
             ) : null}
 
-            {/* Right-Axis Current Spot Pill (TradingView / Kalshi style) */}
-            {latestSpotVal > 0 ? (
+            {/* Right-Axis Current Spot Pill */}
+            {displayedSpotVal > 0 ? (
               <g>
                 <rect
                   x={PAD.left + plotW + 4}
@@ -852,7 +948,7 @@ export function MarketOracleChart({
                   width={spotPillW}
                   height={18}
                   rx={4}
-                  fill="var(--chart-line)"
+                  fill={isLiveActive ? "var(--color-success-solid)" : "var(--chart-line)"}
                 />
                 <text
                   x={PAD.left + plotW + 4 + spotPillW / 2}
@@ -868,11 +964,11 @@ export function MarketOracleChart({
               </g>
             ) : null}
 
-            {/* RedStone MultiFeed Adapter Live / Divergence Diamond (Separated Lane) */}
-            {latestSpotVal > 0 && displayedRedstoneVal > 0 ? (
+            {/* RedStone MultiFeed Adapter Live / Divergence Diamond (Anchored to on-chain Reflector) */}
+            {latestReflectorVal > 0 && displayedRedstoneVal > 0 ? (
               <g>
                 <line
-                  x1={lastX}
+                  x1={lastReflectorX}
                   y1={lastReflectorY}
                   x2={redstoneX}
                   y2={redstoneY}
@@ -897,11 +993,11 @@ export function MarketOracleChart({
               </g>
             ) : null}
 
-            {/* Bellmark CAP-87 PQ Oracle Live / 2-Tier Attack Vector (Separated Lane) */}
-            {latestSpotVal > 0 && displayedSecondaryVal > 0 ? (
+            {/* Bellmark CAP-87 PQ Oracle Live / 2-Tier Attack Vector (Anchored to on-chain Reflector) */}
+            {latestReflectorVal > 0 && displayedSecondaryVal > 0 ? (
               <g>
                 <line
-                  x1={lastX}
+                  x1={lastReflectorX}
                   y1={lastReflectorY}
                   x2={secondaryX}
                   y2={secondaryY}
@@ -974,7 +1070,9 @@ export function MarketOracleChart({
                   fontSize={10}
                   fontFamily="var(--font-mono)"
                 >
-                  {formatShortTimeUtc(points[idx].timestamp)} UTC
+                  {points[idx].isLiveTick
+                    ? "LIVE"
+                    : `${formatShortTimeUtc(points[idx].timestamp)} UTC`}
                 </text>
               ))}
           </svg>
