@@ -1,6 +1,6 @@
 > **GATED — DO NOT SUBMIT TO DORAHACKS OR POST TO X WITHOUT EXPLICIT JALLU ACC.**  
 > **Event:** Stellar Hacks: Full Orbit (DoraHacks `#2507`) · **Deadline:** `2026-12-29 20:00 UTC` (`30 Des 2026 03:00 WIB`)  
-> **Synced From:** `orbitguard` `main` (`8d97d3b`), `deployments/testnet.json` (V3.1), `deployments/mainnet-readonly.json` (Mainnet 1-feed), and release `v3.1-demo`
+> **Synced From:** `orbitguard` `main` (`2f7c0a1`), `deployments/testnet.json` (V3.1), `deployments/mainnet-readonly.json` (Mainnet 1-feed), and release `v3.1-demo`
 
 # Bellmark V3.1 — DoraHacks `#2507` Submission Copy (Ready to Paste)
 
@@ -106,7 +106,7 @@ Independent CAP-87 ML-DSA-44 relayer operators lock slashable `XLM`/`USDC` (or `
 - **Mainnet & audit scope:** Mainnet hosts read-only `oracle-guard` only (1-feed Reflector External, zero user custody). External `gpt-6.3-astra` review (`BM-2612-005`) covered static functional scope (`0C/0H/0M/0L`); runtime adversarial penetration testing precedes high-TVL Mainnet options markets.
 
 ## Team
-<!-- TEAM LIST: to be filled by team lead before submit. -->
+<!-- TEAM LIST: single remaining placeholder — to be filled by team lead (Jallu) before submit. -->
 
 ## Pre-Submit Gate Checklist
 - [x] V3.1 Testnet deployed & live (`3/3 HEALTHY`, `5` markets, `pnpm --dir web check:rpc` PASS)
@@ -116,5 +116,6 @@ Independent CAP-87 ML-DSA-44 relayer operators lock slashable `XLM`/`USDC` (or `
 - [x] Stellar Registry Testnet `unverified/bellmark-oracle-guard@3.1.0` (`f5b5b5cd…`, byte-identical WASM `c912309f…e846`)
 - [x] 52/52 Rust tests + 29,000/29,000 native Rust `proptest` + 12,000/12,000 Node BigInt CI mirror + 18-scenario stress replay + 30-day multi-venue replay
 - [x] External `gpt-6.3-astra` functional review (`BM-2612-005`: 7/7 CLOSED `0C/0H/0M/0L`) + Phase 4 Bonded PQ Relayer Network roadmap
-- [x] DoraHacks submission copy synced with `8d97d3b` (zero placeholders, zero stale IDs)
+- [x] DoraHacks submission copy synced with `2f7c0a1` (zero stale IDs; one placeholder remains: Team list above, awaiting team lead)
+- [x] Three healthy-state screenshots (1440×972: Overview 3/3, Markets, Proofs V3.1) ready to attach as backup evidence if live fetch shows Checking/Syncing
 - [ ] **Explicit Jallu ACC** before DoraHacks `#2507` submission (deadline `2026-12-29 20:00 UTC`) or any X post

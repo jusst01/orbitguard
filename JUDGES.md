@@ -64,12 +64,12 @@ Live check (`pnpm --dir web check:rpc`) verifies `Ledger` Protocol 30, `3/3` hea
 | **External Astra Functional Verification (`BM-2612-005`)** | `gpt-6.3-astra @ 1df0e26`: **all 7 criteria CLOSED (`0C / 0H / 0M / 0L`)** (static functional scope; runtime adversarial scope noted openly) |
 | **50 bps Fee Split & Multi-Collateral Proof (V3.1)** | Market `#1` XLM ([settle `d1b9808e…`](https://stellar.expert/explorer/testnet/tx/d1b9808e0745e4475dba0a5147826753235b2d9570b3c791f49e9333abe58a68), `1.25M` keeper + `1.25M` treasury) · Market `#5` USDC SAC ([settle `0c67236f…`](https://stellar.expert/explorer/testnet/tx/0c67236f515d4788fce0d6d25874d01b76dee179e26ece6769cf6d657ea39264), `50k` keeper + `50k` treasury) |
 | **Deterministic 12,000-case CI mirror (Node BigInt)** | `node scripts/fuzz-invariants-10k.mjs` → [`evidence/fuzz-math-10k.json`](./evidence/fuzz-math-10k.json) (`12,000/12,000 PASS`) |
-| **Internal security audit (Gemini Neon XHigh, 5 `.rs` files @ `49f5306`)** | [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) — **`CRITICAL: 0 \| HIGH: 0 \| MEDIUM: 0 \| LOW: 3 \| INFO: 4`** (`GO` for Testnet; Mainnet gated) |
+| **Internal security audit (Gemini Neon XHigh, 5 `.rs` files @ `49f5306`)** | [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) — **`CRITICAL: 0 \| HIGH: 0 \| MEDIUM: 0 \| LOW: 3 \| INFO: 4`** (`GO` for Testnet; read-only Mainnet guard since deployed live 1/1 — section 0) |
 | **Relayer unit tests** | `node --test scripts/sync-secondary-oracle.test.mjs` (`6/6 PASS`) |
 
 ---
 
-## 3. Honest Disclosures & Pending Pre-Mainnet Gates
+## 3. Honest Disclosures & Remaining Gates (Mainnet guard live; escrow stays Testnet)
 
 - **Historical retention window (`DOC-5`):** Reflector Testnet keeps ~20–22h of 5-minute buckets, RedStone MultiFeed keeps 10 records/feed, and `secondary-oracle` keeps a 64-snapshot ring buffer. Markets left unsettled beyond those windows fall back safely to `trigger_emergency_refund()` (100% principal refund).
 - **In-flight & roadmap disclosures:**
