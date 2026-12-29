@@ -117,5 +117,5 @@ Independent CAP-87 ML-DSA-44 relayer operators lock slashable `XLM`/`USDC` (or `
 - [x] 52/52 Rust tests + 29,000/29,000 native Rust `proptest` + 12,000/12,000 Node BigInt CI mirror + 18-scenario stress replay + 30-day multi-venue replay
 - [x] External `gpt-6.3-astra` functional review (`BM-2612-005`: 7/7 CLOSED `0C/0H/0M/0L`) + Phase 4 Bonded PQ Relayer Network roadmap
 - [x] DoraHacks submission copy synced with `2f7c0a1` (zero stale IDs; one placeholder remains: Team list above, awaiting team lead)
-- [x] Three healthy-state screenshots (1440×972: Overview 3/3, Markets, Proofs V3.1) ready to attach as backup evidence if live fetch shows Checking/Syncing
+- [x] Three healthy-state screenshots (1440×972) ready to attach as backup evidence if live fetch shows Checking/Syncing: bellmark-submit-1-overview-mainnet-live.png (Overview recaptured 29 Dec 2026 showing the Mainnet Guard Live strip, Healthy 1/1 XLM via Reflector External, plus Testnet 3/3 Healthy), bellmark-submit-2-markets-healthy.png (Markets), bellmark-submit-3-proofs-v31.png (Proofs V3.1)
 - [ ] **Explicit Jallu ACC** before DoraHacks `#2507` submission (deadline `2026-12-29 20:00 UTC`) or any X post
