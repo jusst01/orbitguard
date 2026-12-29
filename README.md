@@ -66,9 +66,9 @@ Full map with every TX: [`JUDGES.md`](./JUDGES.md).
 ```rust
 use sep40::OracleGuardClient;
 let guard = OracleGuardClient::new(&env, &guard_address);
-let snap = guard.inspect_feeds(&Symbol::new(&env, "XLM")); // non-reverting telemetry
+let snap = guard.inspect_feeds(&Symbol::new(&env, "XLM"))?; // non-reverting telemetry
 if !snap.healthy { return Err(Error::OracleUnhealthy); }
-let price = guard.get_guarded_price(&Symbol::new(&env, "XLM")); // reverts if breaker trips
+let price = guard.get_guarded_price(&Symbol::new(&env, "XLM"))?; // reverts if breaker trips
 ```
 
 `inspect_feeds` returns `GuardSnapshot { median_price (8 dec), spread_bps, fresh_count, total_feeds, pruned_count, healthy, error_code, readings }`; `get_guarded_price` returns `GuardedPrice { price, spread_bps, fresh_count, timestamp }` or a typed `GuardError`. Point `guard_address` at Mainnet `CBEPWV2O…5DF` (1-feed) or Testnet `CBX7G7IA…YO2Y` (3-feed).

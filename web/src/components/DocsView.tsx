@@ -33,7 +33,7 @@ interface DocsViewProps {
 
 const TOC_ITEMS = [
   { id: "positioning", label: "1. Positioning & 3-Feed Stack" },
-  { id: "sdk", label: "2. 6-Line Soroban SDK" },
+  { id: "sdk", label: "2. 5-Line Soroban SDK" },
   { id: "architecture", label: "3. Contract Math & V3 Hardening" },
   { id: "error-codes", label: "4. Error Codes (#4–#8, #14–#17)" },
   { id: "continuity", label: "5. Continuity & Sustainability" },
@@ -42,12 +42,10 @@ const TOC_ITEMS = [
 ];
 
 const RUST_SDK_SNIPPET = `use sep40::OracleGuardClient;
-use soroban_sdk::{Address, Env, Symbol};
-pub fn settle_at_expiry(env: &Env, guard_id: &Address, asset: &Symbol, expiry: u64) -> i128 {
-    let guard = OracleGuardClient::new(env, guard_id);
-    // Live spot: guard.get_guarded_price(asset).price
-    guard.get_guarded_price_at(asset, &expiry).price // 10^8 USD median; reverts #4-#7
-}`;
+let guard = OracleGuardClient::new(&env, &guard_address);
+let snap = guard.inspect_feeds(&Symbol::new(&env, "XLM"))?; // non-reverting telemetry
+if !snap.healthy { return Err(Error::OracleUnhealthy); }
+let price = guard.get_guarded_price(&Symbol::new(&env, "XLM"))?; // reverts if breaker trips`;
 
 export function DocsView({ onNavigate }: DocsViewProps) {
   const [copiedSdk, setCopiedSdk] = useState(false);
@@ -164,7 +162,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             </strong>{" "}
             solving Polymarket/UMA dispute risk, scam-wick liquidations, and
             0DTE/AMM-LP complexity — and a reusable 3-feed multi-oracle
-            circuit-breaker primitive any Soroban protocol can call in 6 lines
+            circuit-breaker primitive any Soroban protocol can call in 5 lines
             of Rust.
           </p>
 
@@ -225,7 +223,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                 Fault-tolerant SEP-40 reads (<code className="font-mono">try_lastprice</code>),
                 overflow-safe median normalized to{" "}
                 <code className="font-mono">10⁸</code>, outlier pruning on ≥3
-                feeds, quorum ≥ 2 fresh (≤900s), spread ≤ 200 bps, jump ≤ 10%.
+                feeds, quorum ≥ 2 fresh within each feed's own window (Reflector + Secondary ≤900s fast feeds; RedStone push oracle ≤86,400s heartbeat), spread ≤ 200 bps, jump ≤ 10%.
               </p>
             </div>
 
@@ -252,7 +250,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
           </div>
         </section>
 
-        {/* Section 2: Reusable 6-Line Composable Rust SDK */}
+        {/* Section 2: Reusable 5-Line Composable Rust SDK */}
         <section
           id="sdk"
           className="scroll-mt-24 space-y-4 border-t border-separator pt-8"
@@ -266,7 +264,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
             />
             <h2 className="text-xl font-semibold tracking-[-0.015em]">
               2. Plug Into <code className="font-mono text-lg">oracle-guard</code>{" "}
-              in 6 Lines of Rust
+              in 5 Lines of Rust
             </h2>
           </div>
           <p className="max-w-[68ch] text-sm leading-[1.65] text-text-secondary">
@@ -484,7 +482,7 @@ export function DocsView({ onNavigate }: DocsViewProps) {
                     Guard #4 / Market #14
                   </td>
                   <td className="py-3 pr-4">
-                    Fewer than 2 fresh SEP-40 feeds within 900s
+                    Fewer than 2 fresh SEP-40 feeds within their per-feed windows (900s fast feeds / 86,400s RedStone push)
                   </td>
                   <td className="py-3">
                     <strong className="text-text-primary">

@@ -418,13 +418,19 @@ export function OracleTelemetryBar({
       {/* Subtle calibration footer */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-separator pt-2.5 font-mono text-[11px] text-text-muted tabular">
         <span>
-          Observed spread: {formatBps(displayedSpreadBps)} · Freshness ceiling:{" "}
-          {GUARD_PARAMS.maxStalenessSecs}s (max feed age:{" "}
+          Observed spread: {formatBps(displayedSpreadBps)} · Freshness
+          windows (per-feed): fast feeds ≤{GUARD_PARAMS.maxStalenessSecs}s ·
+          RedStone push ≤{GUARD_PARAMS.redstoneStalenessSecs.toLocaleString()}
+          s (oldest feed age:{" "}
           {hasMissingFeed
             ? "feed missing"
             : oldestValidAge !== null
               ? formatAge(oldestValidAge)
               : "—"}
+          {oldestValidAge !== null &&
+          oldestValidAge > GUARD_PARAMS.maxStalenessSecs
+            ? " — RedStone heartbeat, still in-window"
+            : ""}
           )
         </span>
         <span>

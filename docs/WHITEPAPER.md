@@ -25,16 +25,14 @@ On-chain prediction markets and binary options suffer from two structural vulner
 | `oracle-guard` | `CBX7G7IADU7B6FJSOHWECI74VXXLSPC3VC5BJIQ3SSVYRNTRYPK6YO2Y` | Fault-tolerant 3-feed SEP-40 aggregator (`min_quorum = 2`), per-feed `max_staleness_secs` (`900s` / `86,400s`), active outlier pruning, `FIX-2`/`FIX-3`. **Published on Stellar Registry Testnet:** `unverified/bellmark-oracle-guard@3.1.0` (`f5b5b5cd…5202c`). |
 | `prediction-market` | `CC5QKTZUTTFHXRBXMLP5R6KUFGPNAJ4NPGG26DBBT5JNPLRAEIAVUXGX` | Per-market XLM/USDC SAC escrow (`0.1` min stake), **50 bps fee** (`25 bps` keeper bounty / `25 bps` treasury, hard-cap `200 bps`), `U256 mul_div` claim math (`M2`), asset pre-validation (`LOW-3`), historical `expiry_time` settlement, and `Error #17` anti-griefing refund. |
 
-### Reusable 6-Line Soroban Integration
+### Reusable 5-Line Soroban Integration
 
 ```rust
 use sep40::OracleGuardClient;
-use soroban_sdk::{Address, Env, Symbol};
-pub fn settle_at_expiry(env: &Env, guard_id: &Address, asset: &Symbol, expiry: u64) -> i128 {
-    let guard = OracleGuardClient::new(env, guard_id);
-    // Live spot: guard.get_guarded_price(asset).price
-    guard.get_guarded_price_at(asset, &expiry).price // 10^8 USD median; reverts #4-#7
-}
+let guard = OracleGuardClient::new(&env, &guard_address);
+let snap = guard.inspect_feeds(&Symbol::new(&env, "XLM"))?; // non-reverting telemetry
+if !snap.healthy { return Err(Error::OracleUnhealthy); }
+let price = guard.get_guarded_price(&Symbol::new(&env, "XLM"))?; // reverts if breaker trips
 ```
 
 ---
