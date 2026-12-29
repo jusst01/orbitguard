@@ -15,7 +15,7 @@
 
 ## Links (All Live & Verified)
 - **Live App (Testnet V3.1 3-feed + escrow + Chaos Lab + live Mainnet guard strip):** https://bellmark-jusst.vercel.app *(backup: https://orbitguard-jusst.vercel.app)*
-- **Demo Video (1080p MP4, 141.6s, 41.5 MB):** https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4 *(release page: https://github.com/jusst01/orbitguard/releases/tag/v3.1-demo)*
+- **Demo Video (1080p, 141.6s — YouTube):** https://youtu.be/SAOf2CJ6v4E *(MP4 mirror: https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4 · release: https://github.com/jusst01/orbitguard/releases/tag/v3.1-demo)*
 - **Mainnet `oracle-guard` (read-only, honest 1-feed Reflector External, live `1/1 healthy`):** https://stellar.expert/explorer/public/contract/CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF
 - **Stellar Registry Testnet (reproducible build, byte-identical WASM `c912309f…e846`):** `unverified/bellmark-oracle-guard@3.1.0` — https://stellar.expert/explorer/testnet/tx/f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c
 - **GitHub Repository:** https://github.com/jusst01/orbitguard
@@ -68,7 +68,7 @@ Independent CAP-87 ML-DSA-44 relayer operators lock slashable `XLM`/`USDC` (or `
 - **Live terminal (https://bellmark-jusst.vercel.app):** Testnet V3.1 `3/3` healthy quorum strip **side-by-side with live Mainnet `oracle-guard` reading strip**, shield-bell favicon/manifest, 1-Click Testnet Judge Wallet (Friendbot, zero Freighter install), 3-Feed 2-Tier Chart, zero-gas `pq_signer()` (`1,312 B`) SHA-256 inspector, Anti-Time-Travel RPC verifier (`inspect_feeds_at` + live `GuardError #7`), and 1-command local startup (`pnpm --dir web install && pnpm --dir web check:rpc && pnpm --dir web dev`).
 - **Live Chaos Lab V3.1 proof (2026-12-28):** `+15%` spoof inject TX [`bccfd9c8…`](https://stellar.expert/explorer/testnet/tx/bccfd9c8abcaa6c4432d9c74aad46dbe95650cea4e5740b6dc70bc69312160e5) (pruned, `2/3 healthy`) → clear/restore TX [`f79ac31d…`](https://stellar.expert/explorer/testnet/tx/f79ac31d3549864b8e33a3210e80660336b88ca4ae7942dcff884472d5d84ca3) (`3/3 healthy`).
 - **Open 14-day two-sided Testnet markets:** `#2 XLM` ([`11e7c105…`](https://stellar.expert/explorer/testnet/tx/11e7c10583c53b7bc3e2f52ccd9a66f313dd5cbfad46729b008ce23cdf0193d5)) · `#3 ETH` ([`2df24ae7…`](https://stellar.expert/explorer/testnet/tx/2df24ae7a4580badb21d27460cd043d4f8cd3dc0fbf12d8250fb9f0673dc0e87)) · `#4 BTC` ([`b280c69b…`](https://stellar.expert/explorer/testnet/tx/b280c69bf1685784fe13bbda4069f1ddcd763f60d559f4ee32ca9734c4982de5)).
-- **1080p Demo Video (`v3.1-demo`, 141.6s):** https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4
+- **1080p Demo Video (141.6s):** https://youtu.be/SAOf2CJ6v4E *(MP4 mirror: https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4)*
 
 ### 4. Code Quality (20 pts) — Native Rust Fuzzing, Replays & Independent Audit Closure
 - **52/52 Soroban Rust tests + 29,000/29,000 native Rust `proptest`** across all 4 V3.1 contracts (`rustc 1.100.1`) → [`evidence/fuzz-report.json`](https://github.com/jusst01/orbitguard/blob/main/evidence/fuzz-report.json).
@@ -112,12 +112,12 @@ Independent CAP-87 ML-DSA-44 relayer operators lock slashable `XLM`/`USDC` (or `
 - [x] V3.1 Testnet deployed & live (`3/3 HEALTHY`, `5` markets, `pnpm --dir web check:rpc` PASS)
 - [x] Mainnet read-only `oracle-guard` live (`CBEPWV2O…5DF`, honest 1-feed Reflector External `1/1 healthy`)
 - [x] Live Vercel app (`https://bellmark-jusst.vercel.app`, HTTP 200, Mainnet strip + favicon live)
-- [x] 1080p Demo Video uploaded to GitHub Release `v3.1-demo` (141.6s, 41.5 MB, HTTP 200)
+- [x] 1080p Demo Video live on YouTube (`https://youtu.be/SAOf2CJ6v4E`) + GitHub Release `v3.1-demo` MP4 mirror (141.6s, 41.5 MB, HTTP 200)
 - [x] Stellar Registry Testnet `unverified/bellmark-oracle-guard@3.1.0` (`f5b5b5cd…`, byte-identical WASM `c912309f…e846`)
 - [x] 52/52 Rust tests + 29,000/29,000 native Rust `proptest` + 12,000/12,000 Node BigInt CI mirror + 18-scenario stress replay + 30-day multi-venue replay
 - [x] External `gpt-6.3-astra` functional review (`BM-2612-005`: 7/7 CLOSED `0C/0H/0M/0L`) + Phase 4 Bonded PQ Relayer Network roadmap
 - [x] DoraHacks submission copy synced with `2f7c0a1` (zero stale IDs; one placeholder remains: Team list above, awaiting team lead)
 - [x] Five healthy-state screenshots (1440x972) ready to attach as backup evidence if live fetch shows Checking/Syncing: bellmark-submit-1-overview-mainnet-live.png (Overview recaptured 29 Dec 2026 showing the Mainnet Guard Live strip, Healthy 1/1 XLM via Reflector External, plus Testnet 3/3 Healthy), bellmark-submit-2-markets-healthy.png (Markets, Circuit Armed Healthy, quorum 3/3), bellmark-submit-3-proofs-v31.png (Proofs V3.1 deployed contracts), bellmark-submit-4-chaos-lab.png (Chaos Lab Guided Attack Proof console, live spread within limit), bellmark-submit-5-docs-whitepaper.png (Docs Whitepaper positioning and 3-feed stack)
 - [x] Dark-mode screenshot set (1440x972, captured 29 Dec 2026, team lead picks light or dark set): bellmark-dark-1-overview.png (Mainnet Guard Live Healthy 1/1 + LIVE Coinbase chart + 3-feed quorum matrix 3/3), bellmark-dark-2-chart-tier1-pruned.png (Tier 1 +15% Pruned toggle active, OUTLIER PRUNED 2/3), bellmark-dark-3-markets.png (Open #4/#3/#2 + Settled #5 + 1-Click Testnet Judge Wallet), bellmark-dark-4-proofs.png (29,000/29,000 proptest + 52/52 tests + audit 0/0/0/0), bellmark-dark-5-chaos-lab.png (Circuit Armed Healthy 3/3, threat telemetry, inject +15% proof log)
-- [ ] YouTube (Unlisted) upload of demo video for DoraHacks inline player — package ready, awaiting team lead upload; GitHub Release MP4 above stays as backup
+- [x] YouTube demo video live for DoraHacks inline player: https://youtu.be/SAOf2CJ6v4E (GitHub Release MP4 above stays as backup)
 - [ ] **Explicit Jallu ACC** before DoraHacks `#2507` submission (deadline `2026-12-29 20:00 UTC`) or any X post

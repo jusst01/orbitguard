@@ -6,7 +6,7 @@ Built for **Stellar Hacks: Full Orbit (DoraHacks #2507)**.
 
 - **Live App (Stellar Protocol 30 Testnet — V3.1, 3-feed + escrow + Chaos Lab):** https://bellmark-jusst.vercel.app *(also https://orbitguard-jusst.vercel.app)*
 - **Mainnet oracle-guard (read-only, 1 feed, live):** [`CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF`](https://stellar.expert/explorer/public/contract/CBEPWV2OH6NSUM2XSLOO3IONTX7T3BDBEEXK6CRZBQEOVKWWSNV2Q5DF) — deploy TXs: [upload](https://stellar.expert/explorer/public/tx/f7e5820ad5688c0b481081d20b0334c6ce25238622f908ffeae964544b67e69c) · [create](https://stellar.expert/explorer/public/tx/1362d16a47484b9bc8ed9449a33476cb07f27d72dd91c83381132854cce3eeec) · [init](https://stellar.expert/explorer/public/tx/997aa383b83d4037db3e9f0adb6a8eb363ebb45a2d8728693b1293376b86cea7). Honest scope: mainnet is the guard only (Reflector External, quorum 1, healthy 1/1), no escrow/market on mainnet; the full 3-feed market runs on Testnet. Record: [`deployments/mainnet-readonly.json`](./deployments/mainnet-readonly.json)
-- **Demo Video (1080p, 141.6s):** https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4 ([release page](https://github.com/jusst01/orbitguard/releases/tag/v3.1-demo))
+- **Demo Video (1080p, 141.6s):** https://youtu.be/SAOf2CJ6v4E ([1080p MP4 mirror](https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4) · [release page](https://github.com/jusst01/orbitguard/releases/tag/v3.1-demo))
 - **Judge Verification Map (claim → proof):** [`JUDGES.md`](./JUDGES.md) · **DoraHacks Draft:** [`docs/DORAHACKS-SUBMISSION.md`](./docs/DORAHACKS-SUBMISSION.md) · **Agent/CI Guide:** [`AGENTS.md`](./AGENTS.md)
 - **Stellar Registry (Testnet Reproducible Build):** `unverified/bellmark-oracle-guard@3.1.0` ([TX `f5b5b5cd…5202c`](https://stellar.expert/explorer/testnet/tx/f5b5b5cddc9edb6c642bd41f4faf333a2062be531127b472e9d4b1f287a5202c)) — WASM byte-identical to the Mainnet guard above
 - **Internal Security Audit:** [`docs/SECURITY-AUDIT.md`](./docs/SECURITY-AUDIT.md) *(0C/0H/0M/3L/4I; LOW-1/2/3 patched in V3.1)*
@@ -55,7 +55,7 @@ Honest scope, stated up front: **mainnet = guard only, 1 feed, read-only. No esc
 | 3-feed quorum healthy now | [Live app](https://bellmark-jusst.vercel.app) Overview (Reflector + RedStone M1 adapter + CAP-87 ML-DSA-44 secondary) |
 | Post-quantum feed is native Protocol 30 | Secondary [`CBDN7BNL…TEYM`](https://stellar.expert/explorer/testnet/contract/CBDN7BNLQXE4XY3UP7JCSLG32EJCWM76QMISS7ZI6UWFMAD3OABATEYM) · CAP-87 submit TX in [`JUDGES.md`](./JUDGES.md) |
 | Tests / fuzz / replay | `cargo test --workspace` = **52/52**, **29,000-case proptest** ([`evidence/fuzz-report.json`](./evidence/fuzz-report.json)), 18-scenario stress + 30-day replay in [`evidence/`](./evidence/) |
-| Demo video | [1080p MP4 on GitHub Releases](https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4) |
+| Demo video | [Watch on YouTube (1080p)](https://youtu.be/SAOf2CJ6v4E) · [1080p MP4 mirror](https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4) |
 
 Full map with every TX: [`JUDGES.md`](./JUDGES.md).
 

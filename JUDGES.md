@@ -7,7 +7,7 @@ Every claim below links directly to an on-chain transaction, reproducible CLI co
 
 **Headline:** A prediction market whose oracle cannot be quietly spoofed — a +15% single-feed attack is pruned live in the Chaos Lab, and the same oracle-guard is already live on Stellar Mainnet.
 
-**Demo video (1080p, 141.6s):** https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4
+**Demo video (1080p, 141.6s):** https://youtu.be/SAOf2CJ6v4E ([1080p MP4 mirror](https://github.com/jusst01/orbitguard/releases/download/v3.1-demo/bellmark-v31-demo-1080p-v3.mp4))
 
 ## 0. Mainnet Guard — Live (read-only, honest 1-feed)
 
